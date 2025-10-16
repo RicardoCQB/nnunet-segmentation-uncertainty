@@ -1,0 +1,25 @@
+# in configs/experiments.yaml
+
+global:
+  prediction_folder_base: 'code/final_experiments'
+  gpu_id: 0
+
+datasets:
+  Dataset005:
+    model_path: 'dataset/nnUnet_results/Dataset005_with_test_set/nnUNetTrainer__nnUNetPlans__3d_fullres'
+    test_folder: 'dataset/nnUNet_raw/Dataset005_with_test_set/imagesTs'
+    experiments:
+      - 'baseline_prediction'
+      - 'ensemble'
+      - 'TTA_5_ensemble'
+      - 'ensemble_T3'
+      - 'TTA_5_ensemble_T3'
+      - 'checkMMens'
+      - 'checkMMens_T3'
+
+  Dataset006:
+    model_path: 'dataset/nnUnet_results/Dataset006_with_test_set/nnUNetTrainer__nnUNetPlans__3d_fullres'
+    test_folder: 'dataset/nnUNet_raw/Dataset006_with_test_set/imagesTs'
+    experiments:
+      - 'baseline_prediction'
+      - 'ensemble'
