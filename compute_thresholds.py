@@ -141,15 +141,20 @@ def find_optimal_threshold_by_ueo(histograms, thresholds):
 def analyze_experiment_level_thresholds(all_hists, output_dir, score_type='score', n_bins=200):
     """
     Analyzes histograms to find one optimal threshold per experiment using the chosen score type.
+    Saves results incrementally to a CSV file after each experiment.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     bins = np.linspace(0, 1, n_bins + 1)
     thresholds = (bins[:-1] + bins[1:]) / 2
     results = []
 
+    # Define the output CSV file path
+    csv_path = output_dir / f"optimal_experiment_thresholds_{score_type}.csv"
+
     scoring_function = find_optimal_threshold_by_ueo if score_type == 'ueo' else find_optimal_threshold_by_score
 
     for exp_name, patient_data in all_hists.items():
+        print(f"-> Analyzing experiment: {exp_name}")
         exp_hists = {"TP": np.zeros(n_bins), "FP": np.zeros(n_bins),
                      "FN": np.zeros(n_bins), "TN": np.zeros(n_bins)}
         for patient_hists in patient_data.values():
@@ -182,12 +187,19 @@ def analyze_experiment_level_thresholds(all_hists, output_dir, score_type='score
         plt.grid(True, linestyle='--', alpha=0.6)
         plt.legend()
         plt.tight_layout()
-        plt.savefig(output_dir / f"{exp_name}_threshold_plot.png")
+        plot_path = output_dir / f"{exp_name}_threshold_plot.png"
+        plt.savefig(plot_path)
         plt.close()
+        print(f"   Plot saved to: {plot_path}")
 
-    df = pd.DataFrame(results)
-    df.to_excel(output_dir / f"optimal_experiment_thresholds_{score_type}.xlsx", index=False)
-    print(f"\n✅ Per-experiment analysis complete. Results saved in {output_dir}")
+        # --- Incremental Save to CSV ---
+        # A DataFrame is created from the current results and saved after each experiment.
+        # This overwrites the file each time, ensuring it's always up-to-date.
+        df = pd.DataFrame(results)
+        df.to_csv(csv_path, index=False)
+        print(f"   Results for {len(results)} experiment(s) saved to {csv_path.name}")
+
+    print(f"\n✅ Per-experiment analysis complete. Final results saved in {output_dir}")
     return df
 
 

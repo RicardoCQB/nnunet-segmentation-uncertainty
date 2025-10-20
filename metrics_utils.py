@@ -43,11 +43,39 @@ def brier_score(pred: np.ndarray, gt: np.ndarray, voxel_sizes, foreground_only=F
         mask = np.ones_like(gt_bin, dtype=bool)
     return np.mean((pred[mask] - gt_bin[mask]) ** 2)
 
-def ueo_score(pred: np.ndarray, gt: np.ndarray, uncertainty_threshold=0.3) -> float:
-    """Compute Uncertainty-Error Overlap (UEO) score."""
+
+def ueo_score(pred: np.ndarray, gt: np.ndarray, uncertainty_threshold: float = 0.3) -> float:
+    """
+    Compute the Uncertainty-Error Overlap (UEO) score using the Dice coefficient.
+
+    This metric measures the overlap between the set of voxels where the model is
+    uncertain (U) and the set where it makes an error (E).
+
+    Args:
+        pred (np.ndarray): The probabilistic prediction volume (values from 0 to 1).
+        gt (np.ndarray): The ground truth binary volume.
+        uncertainty_threshold (float): The threshold to define "uncertain" voxels.
+                                       Uncertainty is defined as 1.0 - probability.
+
+    Returns:
+        float: The UEO score, ranging from 0 (no overlap) to 1 (perfect overlap).
+    """
+    # Define uncertainty as 1 minus the prediction probability
     uncertainty_map = 1.0 - pred
-    error_mask = (np.round(pred) != gt).astype(bool)
+
+    # Identify error voxels (False Positives and False Negatives)
+    # Ensure ground truth is binary for comparison
+    error_mask = (np.round(pred) != np.round(gt)).astype(bool)
+
+    # Identify uncertain voxels based on the threshold
     uncertain_mask = uncertainty_map > uncertainty_threshold
-    overlap = np.sum(uncertain_mask & error_mask)
-    total_errors = np.sum(error_mask)
-    return overlap / total_errors if total_errors > 0 else 0.0
+
+    # Calculate the intersection (overlap) and the size of each set
+    intersection = np.sum(uncertain_mask & error_mask)
+    size_U = np.sum(uncertain_mask)
+    size_E = np.sum(error_mask)
+
+    # Calculate the Dice coefficient as the UEO score
+    denominator = size_U + size_E
+
+    return (2.0 * intersection) / denominator if denominator > 0 else 0.0
