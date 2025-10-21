@@ -11,6 +11,9 @@ import nibabel as nib
 from scipy.ndimage import distance_transform_edt
 import matplotlib.pyplot as plt
 
+
+# --- HELPER FUNCTIONS ---
+
 def load_and_align(pred_path: Path, gt_path: Path) -> tuple[np.ndarray, np.ndarray, tuple]:
     """
     Loads prediction and ground truth NIfTI images and ensures they are aligned.
@@ -91,7 +94,6 @@ def calculate_ece(pred: np.ndarray, gt: np.ndarray, voxel_sizes: tuple, dist_max
 def calculate_ueo(pred: np.ndarray, gt: np.ndarray, uncertainty_threshold: float = 0.3) -> float:
     """
     Compute the Uncertainty-Error Overlap (UEO) score using the Dice coefficient.
-    This matches the calculation described in the referenced paper.
     """
     uncertainty_map = 1.0 - pred
     error_mask = (np.round(pred) != np.round(gt)).astype(bool)
@@ -107,17 +109,27 @@ def calculate_ueo(pred: np.ndarray, gt: np.ndarray, uncertainty_threshold: float
 
 # --- MAIN ANALYSIS PIPELINE ---
 
-def evaluate_all_experiments(root_dir: Path, output_dir: Path, ueo_threshold: float, ece_dist: float):
+def evaluate_all_experiments(root_dir: Path, output_dir: Path, thresholds: dict, ece_dist: float):
     """
-    Evaluates all experiments in a root directory and saves a summary Excel file.
-    This function is resumable; it skips experiments already in the summary file.
+    Evaluates all experiments in a root directory using per-experiment thresholds for UEO,
+    saving results to CSV files. Resumes if summary file exists.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
-    summary_file = output_dir / "summary_metrics.xlsx"
+    summary_file = output_dir / "summary_metrics.csv"
 
     if summary_file.exists():
-        summary_df = pd.read_excel(summary_file)
-        already_evaluated = set(summary_df["experiment"].dropna())
+        try:
+            summary_df = pd.read_csv(summary_file)
+            already_evaluated = set(summary_df["experiment"].dropna())
+            print(f"📄 Resuming analysis. Found existing summary file with {len(already_evaluated)} experiments.")
+        except pd.errors.EmptyDataError:
+            print(f"⚠️ Found empty summary file at {summary_file}. Starting fresh.")
+            summary_df = pd.DataFrame()
+            already_evaluated = set()
+        except Exception as e:
+            print(f"❌ Error loading summary file {summary_file}: {e}. Starting fresh.")
+            summary_df = pd.DataFrame()
+            already_evaluated = set()
     else:
         summary_df = pd.DataFrame()
         already_evaluated = set()
@@ -125,13 +137,22 @@ def evaluate_all_experiments(root_dir: Path, output_dir: Path, ueo_threshold: fl
     new_results = []
     for exp_dir in sorted(root_dir.iterdir()):
         if not exp_dir.is_dir() or exp_dir.name.startswith(".") or exp_dir.name in already_evaluated:
+            if exp_dir.name in already_evaluated:
+                 print(f"✅ Skipping experiment '{exp_dir.name}' (already in summary).")
             continue
 
         print(f"\n📂 Evaluating experiment: {exp_dir.name}")
 
+        ueo_threshold_for_exp = thresholds.get(exp_dir.name)
+        if ueo_threshold_for_exp is None:
+            print(f"  [WARNING] No optimal threshold found for '{exp_dir.name}'. Using default of 0.3.")
+            ueo_threshold_for_exp = 0.3
+        else:
+            print(f"  -> Using optimal UEO threshold for '{exp_dir.name}': {ueo_threshold_for_exp:.4f}")
+
         patient_metrics = []
         for case_dir in sorted(exp_dir.glob("AUTOMI_*")):
-            print(f"  -> Case: {case_dir.name}")
+            print(f"  -> Case: {case_dir.name}") # Optional: uncomment for more verbose output
             try:
                 pred_path = case_dir / "results_folder" / "mask_img.nii.gz"
                 gt_path = case_dir / "results_folder" / "gt_img.nii.gz"
@@ -147,17 +168,20 @@ def evaluate_all_experiments(root_dir: Path, output_dir: Path, ueo_threshold: fl
                     "dice": calculate_dice_score(pred, gt),
                     "ece": calculate_ece(pred, gt, voxel_sizes, dist_max_mm=ece_dist),
                     "brier_score": calculate_brier_score(pred, gt, voxel_sizes, dist_max_mm=ece_dist),
-                    "ueo": calculate_ueo(pred, gt, uncertainty_threshold=ueo_threshold),
+                    "ueo": calculate_ueo(pred, gt, uncertainty_threshold=ueo_threshold_for_exp),
                 })
             except Exception:
                 print(f"     ❌ Error processing {case_dir.name}:")
                 traceback.print_exc(limit=1)
 
         if not patient_metrics:
+            print(f"  [INFO] No valid cases found or processed for experiment '{exp_dir.name}'.")
             continue
 
         df_exp = pd.DataFrame(patient_metrics)
-        df_exp.to_excel(output_dir / f"{exp_dir.name}_metrics.xlsx", index=False)
+        exp_csv_path = output_dir / f"{exp_dir.name}_metrics.csv"
+        df_exp.to_csv(exp_csv_path, index=False)
+        print(f"   -> Saved detailed metrics for '{exp_dir.name}' to {exp_csv_path.name}")
 
         new_results.append({
             "experiment": exp_dir.name,
@@ -169,13 +193,12 @@ def evaluate_all_experiments(root_dir: Path, output_dir: Path, ueo_threshold: fl
 
     if new_results:
         summary_df = pd.concat([summary_df, pd.DataFrame(new_results)], ignore_index=True)
-        summary_df.to_excel(summary_file, index=False)
+        summary_df.to_csv(summary_file, index=False)
         print(f"\n📊 Updated summary file saved to: {summary_file.resolve()}")
     else:
         print("\nℹ️ No new experiments were evaluated.")
 
     return summary_df
-
 
 # --- MAIN EXECUTION BLOCK ---
 
@@ -191,9 +214,10 @@ if __name__ == "__main__":
         "-o", "--output_dir", type=str, required=True,
         help="Directory to save the resulting summary metrics files."
     )
+    # --- MODIFICATION: Add argument for the thresholds CSV file ---
     parser.add_argument(
-        "--ueo_threshold", type=float, default=0.3,
-        help="Uncertainty threshold for UEO calculation."
+        "--thresholds_csv", type=str, required=True,
+        help="Path to the CSV file containing optimal thresholds for each experiment."
     )
     parser.add_argument(
         "--distance_limit", type=int, default=30,
@@ -201,9 +225,18 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
 
+    # --- MODIFICATION: Load the thresholds from the specified CSV file ---
+    try:
+        thresholds_df = pd.read_csv(args.thresholds_csv)
+        threshold_dict = pd.Series(thresholds_df.optimal_threshold.values, index=thresholds_df.experiment).to_dict()
+        print(f"✅ Successfully loaded thresholds for {len(threshold_dict)} experiments from '{args.thresholds_csv}'.")
+    except FileNotFoundError:
+        print(f"❌ ERROR: Thresholds file not found at '{args.thresholds_csv}'. Please provide a valid path.")
+        exit()
+
     evaluate_all_experiments(
         root_dir=Path(args.input_dir),
         output_dir=Path(args.output_dir),
-        ueo_threshold=args.ueo_threshold,
+        thresholds=threshold_dict,
         ece_dist=args.distance_limit
     )
