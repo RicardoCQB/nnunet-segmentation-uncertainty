@@ -10,7 +10,7 @@ import pandas as pd
 import nibabel as nib
 from scipy.ndimage import distance_transform_edt
 # import matplotlib.pyplot as plt # Not needed for calculations
-
+EPSILON = 1e-8
 # --- HELPER FUNCTIONS ---
 
 def load_and_align(pred_path: Path, gt_path: Path) -> tuple[np.ndarray, np.ndarray, tuple]:
@@ -72,10 +72,14 @@ def calculate_ece(pred: np.ndarray, gt: np.ndarray, voxel_sizes: tuple, dist_max
     return ece
 
 def calculate_ueo_dice(pred: np.ndarray, gt: np.ndarray, uncertainty_threshold: float = 0.3) -> float:
-    """Compute the Uncertainty-Error Overlap (UEO) score using the Dice coefficient."""
-    uncertainty_map = 1.0 - pred
+    """Compute the Uncertainty-Error Overlap (UEO) score using Dice, based on entropy."""
+    p = np.clip(pred, EPSILON, 1.0 - EPSILON) # Clip to avoid log(0) issues
+    entropy_map = -(p * np.log2(p) + (1 - p) * np.log2(1 - p))
+    entropy_map = np.nan_to_num(entropy_map) # Handle any potential NaNs
+
     error_mask = (np.round(pred) != np.round(gt)).astype(bool)
-    uncertain_mask = uncertainty_map > uncertainty_threshold
+    uncertain_mask = entropy_map > uncertainty_threshold
+
     intersection = np.sum(uncertain_mask & error_mask)
     size_U = np.sum(uncertain_mask)
     size_E = np.sum(error_mask)
@@ -83,16 +87,17 @@ def calculate_ueo_dice(pred: np.ndarray, gt: np.ndarray, uncertainty_threshold: 
     return (2.0 * intersection) / denominator if denominator > 0 else 0.0
 
 def calculate_ueo_recall(pred: np.ndarray, gt: np.ndarray, uncertainty_threshold: float = 0.3) -> float:
-    """Compute an Uncertainty-Error metric based on Recall (UE-Recall)."""
-    uncertainty_map = 1.0 - pred
+    """Compute the Uncertainty-Error Recall (UE-Recall), based on entropy."""
+    p = np.clip(pred, EPSILON, 1.0 - EPSILON)
+    entropy_map = -(p * np.log2(p) + (1 - p) * np.log2(1 - p))
+    entropy_map = np.nan_to_num(entropy_map)
+
     error_mask = (np.round(pred) != np.round(gt)).astype(bool)
-    uncertain_mask = uncertainty_map > uncertainty_threshold
+    uncertain_mask = entropy_map > uncertainty_threshold
+
     intersection = np.sum(uncertain_mask & error_mask)
     total_errors = np.sum(error_mask)
-    return intersection / total_errors if total_errors > 0 else 0.0 # Return 0 if no errors
-
-
-# --- MAIN ANALYSIS PIPELINE ---
+    return intersection / total_errors if total_errors > 0 else 0.0
 
 def evaluate_all_experiments(root_dir: Path, output_dir: Path, thresholds_input: [dict, float], ece_dist: float, threshold_mode: str):
     """

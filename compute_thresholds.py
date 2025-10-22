@@ -10,6 +10,7 @@ import nibabel as nib
 import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy.ndimage import distance_transform_edt
+from tqdm import tqdm # <--- Import tqdm
 
 # --- Constants ---
 EPSILON = 1e-8  # Small value to prevent log(0) errors
@@ -163,26 +164,49 @@ def find_optimal_threshold_by_ueo(histograms, thresholds):
 
 def analyze_experiment_level_thresholds(all_hists, output_dir, score_type='score', n_bins=200):
     """
-    Analyzes histograms to find one optimal threshold per experiment using the chosen score type.
-    Saves results incrementally to a CSV file after each experiment.
+    Analyzes histograms, finds optimal threshold per experiment, saves plots incrementally.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     bins = np.linspace(0, 1, n_bins + 1)
     thresholds = (bins[:-1] + bins[1:]) / 2
     results = []
-
-    # Define the output CSV file path
     csv_path = output_dir / f"optimal_experiment_thresholds_{score_type}.csv"
-
     scoring_function = find_optimal_threshold_by_ueo if score_type == 'ueo' else find_optimal_threshold_by_score
 
-    for exp_name, patient_data in all_hists.items():
-        print(f"-> Analyzing experiment: {exp_name}")
-        exp_hists = {"TP": np.zeros(n_bins), "FP": np.zeros(n_bins),
-                     "FN": np.zeros(n_bins), "TN": np.zeros(n_bins)}
+    # --- WRAP LOOP WITH TQDM ---
+    # The items() method gives (key, value) pairs to iterate over
+    # desc provides a label for the progress bar
+    experiment_items = list(all_hists.items()) # Convert to list for tqdm to know the total
+    for exp_name, patient_data in tqdm(experiment_items, desc="Analyzing Experiments"):
+    # --- END WRAP ---
+        # print(f"-> Analyzing experiment: {exp_name}") # tqdm provides progress
+
+        # Check if patient_data is empty (no valid cases found during collection)
+        if not patient_data:
+            print(f"\n[Warning] No patient data collected for {exp_name}. Skipping analysis.")
+            continue
+
+        exp_hists = {"TP": np.zeros(n_bins, dtype=np.int64), "FP": np.zeros(n_bins, dtype=np.int64),
+                     "FN": np.zeros(n_bins, dtype=np.int64), "TN": np.zeros(n_bins, dtype=np.int64)}
         for patient_hists in patient_data.values():
             for key in exp_hists:
-                exp_hists[key] += patient_hists.get(key, np.zeros(n_bins))
+                # Ensure patient_hists exists and is not empty before accessing
+                if patient_hists and key in patient_hists:
+                    exp_hists[key] += patient_hists[key]
+
+        # Check if all histograms summed to zero (e.g., no voxels in ROI)
+        if all(np.sum(h) == 0 for h in exp_hists.values()):
+             print(f"\n[Warning] All histograms are zero for {exp_name}. Skipping threshold calculation.")
+             results.append({
+                 "experiment": exp_name,
+                 "optimal_threshold": np.nan, # Indicate failure
+                 f"max_{score_type}_score": np.nan,
+             })
+             # Save intermediate result even on failure
+             df = pd.DataFrame(results)
+             df.to_csv(csv_path, index=False)
+             continue # Skip plotting
+
 
         best_threshold, best_score, curves = scoring_function(exp_hists, thresholds)
         results.append({
@@ -191,73 +215,74 @@ def analyze_experiment_level_thresholds(all_hists, output_dir, score_type='score
             f"max_{score_type}_score": best_score,
         })
 
-        # Plotting
+        # --- Plotting (Already Incremental) ---
         plt.figure(figsize=(12, 7))
-        if score_type == 'ueo':
-            plt.plot(thresholds, curves['UEO'], label='UEO Score', color='purple')
-            plt.title(f"UEO vs. Uncertainty Threshold - {exp_name}")
-            plt.ylabel("Uncertainty-Error Overlap (UEO)")
+        plot_key = 'UEO_Dice' if score_type == 'ueo' else 'TP' # Key to check if curves exist
+        if plot_key in curves: # Check if curves were successfully calculated
+            if score_type == 'ueo':
+                plt.plot(thresholds, curves['UEO_Dice'], label='UEO Score (Dice)', color='purple')
+                plt.title(f"UEO-Dice vs. Uncertainty Threshold - {exp_name}")
+                plt.ylabel("Uncertainty-Error Overlap (UEO-Dice)")
+            else: # score_type == 'score'
+                plt.plot(thresholds, curves.get('TP', np.zeros_like(thresholds)), label='True Positives (TP)', color='green')
+                plt.plot(thresholds, curves.get('FP', np.zeros_like(thresholds)), label='False Positives (FP)', color='red')
+                plt.plot(thresholds, curves.get('FN', np.zeros_like(thresholds)), label='False Negatives (FN)', color='orange')
+                plt.plot(thresholds, curves.get('TN', np.zeros_like(thresholds)), label='True Negatives (TN)', color='blue')
+                plt.title(f"Uncertainty Coverage Curves (Score Method) - {exp_name}")
+                plt.ylabel("Fraction of Voxels Above Threshold")
+
+            plt.axvline(best_threshold, color='black', linestyle='--', label=f'Optimal Threshold: {best_threshold:.3f}')
+            plt.xlabel("Uncertainty (Entropy) Threshold")
+            plt.grid(True, linestyle='--', alpha=0.6)
+            plt.legend()
+            plt.tight_layout()
+            plot_path = output_dir / f"{exp_name}_threshold_plot_{score_type}.png"
+            plt.savefig(plot_path)
+            plt.close()
+            # print(f"   Plot saved to: {plot_path}") # Optional verbose output
         else:
-            plt.plot(thresholds, curves['TP'], label='True Positives (TP)', color='green')
-            plt.plot(thresholds, curves['FP'], label='False Positives (FP)', color='red')
-            plt.plot(thresholds, curves['FN'], label='False Negatives (FN)', color='orange')
-            plt.plot(thresholds, curves['TN'], label='True Negatives (TN)', color='blue')
-            plt.title(f"Uncertainty Coverage Curves (Score Method) - {exp_name}")
-            plt.ylabel("Fraction of Voxels Above Threshold")
+             print(f"\n[Warning] Could not generate plot for {exp_name} due to missing curve data.")
 
-        plt.axvline(best_threshold, color='black', linestyle='--', label=f'Optimal Threshold: {best_threshold:.3f}')
-        plt.xlabel("Uncertainty (Entropy) Threshold")
-        plt.grid(True, linestyle='--', alpha=0.6)
-        plt.legend()
-        plt.tight_layout()
-        plot_path = output_dir / f"{exp_name}_threshold_plot.png"
-        plt.savefig(plot_path)
-        plt.close()
-        print(f"   Plot saved to: {plot_path}")
 
-        # --- Incremental Save to CSV ---
-        # A DataFrame is created from the current results and saved after each experiment.
-        # This overwrites the file each time, ensuring it's always up-to-date.
+        # Incremental Save to CSV (Already Incremental)
         df = pd.DataFrame(results)
         df.to_csv(csv_path, index=False)
-        print(f"   Results for {len(results)} experiment(s) saved to {csv_path.name}")
+        # print(f"   Results for {len(results)} experiment(s) saved to {csv_path.name}") # Optional verbose output
 
     print(f"\n✅ Per-experiment analysis complete. Final results saved in {output_dir}")
     return df
 
 
 # --- Main Execution ---
-
+# (main function remains the same, calls the modified analyze function)
 def main():
     parser = argparse.ArgumentParser(
         description="Compute optimal uncertainty thresholds from nnU-Net experiment results.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter
     )
+    # ... (arguments remain the same) ...
     parser.add_argument("-i", "--input_dir", type=str, required=True, help="Root directory for experiment folders.")
     parser.add_argument("-o", "--output_dir", type=str, required=True, help="Directory to save analysis results.")
     parser.add_argument("--dist", type=int, default=15, help="Max distance in mm from GT for voxel analysis.")
-    parser.add_argument(
-        "--score_type", type=str, default='score', choices=['score', 'ueo'],
-        help="The scoring method to use for finding the optimal threshold."
-    )
+    parser.add_argument( "--score_type", type=str, default='score', choices=['score', 'ueo'], help="The scoring method.")
     args = parser.parse_args()
 
-    # Data collection is independent of the scoring method
+    # Data collection
     all_histograms = collect_uncertainty_histograms(
         experiments_root=args.input_dir,
         max_distance_mm=args.dist
     )
+    if not all_histograms:
+        print("\nNo histograms collected. Exiting.")
+        return
 
-    # The output directory will be specific to the chosen score type
+    # Analysis with progress bar
     analysis_output_dir = Path(args.output_dir) / args.score_type
-
-    # Run analysis using the chosen scoring function
     analyze_experiment_level_thresholds(
         all_hists=all_histograms,
         output_dir=analysis_output_dir,
         score_type=args.score_type
     )
-
 
 if __name__ == '__main__':
     main()
