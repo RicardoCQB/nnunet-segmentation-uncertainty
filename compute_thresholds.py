@@ -115,26 +115,49 @@ def find_optimal_threshold_by_score(histograms, thresholds):
 
 def find_optimal_threshold_by_ueo(histograms, thresholds):
     """
-    Finds the optimal threshold by maximizing the Uncertainty-Error Overlap (UEO).
+    Finds the optimal threshold by maximizing the Dice-based Uncertainty-Error Overlap (UEO).
+    UEO_Dice = 2 * |Uncertain & Error| / (|Uncertain| + |Error|)
     """
-    fp_hist = histograms.get("FP", np.zeros_like(thresholds))
-    fn_hist = histograms.get("FN", np.zeros_like(thresholds))
+    # Get histograms for all categories, defaulting to zero if a category is missing
+    tp_hist = histograms.get("TP", np.zeros_like(thresholds, dtype=np.int64))
+    fp_hist = histograms.get("FP", np.zeros_like(thresholds, dtype=np.int64))
+    fn_hist = histograms.get("FN", np.zeros_like(thresholds, dtype=np.int64))
+    tn_hist = histograms.get("TN", np.zeros_like(thresholds, dtype=np.int64))
 
-    total_errors = np.sum(fp_hist) + np.sum(fn_hist)
-    if total_errors == 0:
-        return thresholds[0], 0.0, {"UEO": np.zeros_like(thresholds)}
+    # Calculate total number of errors (constant across thresholds)
+    total_errors_E = np.sum(fp_hist) + np.sum(fn_hist)
 
-    # Counts of errors with uncertainty > threshold
-    fp_overlap_counts = np.cumsum(fp_hist[::-1])[::-1]
-    fn_overlap_counts = np.cumsum(fn_hist[::-1])[::-1]
+    # If there are no errors, UEO is undefined or trivially 0. Return early.
+    if total_errors_E == 0:
+        # print("  [Info] No error voxels found. UEO score is 0.")
+        return thresholds[0], 0.0, {"UEO_Dice": np.zeros_like(thresholds)}
 
-    total_overlap_counts = fp_overlap_counts + fn_overlap_counts
+    # Calculate cumulative counts for each category (from right-to-left)
+    # This gives the count of voxels in each category with uncertainty > threshold
+    tp_above_thresh = np.cumsum(tp_hist[::-1])[::-1]
+    fp_above_thresh = np.cumsum(fp_hist[::-1])[::-1]
+    fn_above_thresh = np.cumsum(fn_hist[::-1])[::-1]
+    tn_above_thresh = np.cumsum(tn_hist[::-1])[::-1]
 
-    ueo_curve = total_overlap_counts / total_errors
+    # Calculate the components for Dice-based UEO for each threshold
+    intersection_UnE = fp_above_thresh + fn_above_thresh # |U_tau intersect E|
+    size_U = tp_above_thresh + fp_above_thresh + fn_above_thresh + tn_above_thresh # |U_tau|
+    size_E = total_errors_E # |E| (constant)
 
-    best_idx = np.argmax(ueo_curve)
-    return thresholds[best_idx], ueo_curve[best_idx], {"UEO": ueo_curve}
+    # Calculate UEO_Dice curve - handle division by zero if |U|+|E| is zero
+    denominator = size_U + size_E
+    ueo_dice_curve = np.zeros_like(thresholds, dtype=float)
+    valid_denom = denominator > 0
+    ueo_dice_curve[valid_denom] = (2.0 * intersection_UnE[valid_denom]) / denominator[valid_denom]
 
+    # Find the threshold that maximizes the UEO_Dice score
+    best_idx = np.argmax(ueo_dice_curve)
+    best_threshold = thresholds[best_idx]
+    max_ueo_dice_score = ueo_dice_curve[best_idx]
+
+    # Return the best threshold, max score, and the calculated curve
+    # Note: Returning the curve itself might be useful for plotting/analysis
+    return best_threshold, max_ueo_dice_score, {"UEO_Dice": ueo_dice_curve}
 
 # --- Analysis Orchestration ---
 
