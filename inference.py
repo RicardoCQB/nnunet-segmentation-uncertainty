@@ -6,6 +6,7 @@ import nibabel as nib
 import numpy as np
 from pathlib import Path
 from utils import parse_model_path  # Assuming you move parse_model_path to utils.py
+import shutil
 
 
 def run_nnunet_inference(input_paths: list[Path],

@@ -6,6 +6,7 @@ import nibabel as nib
 from utils import augment_img, deaugment_mask, save_nii_volumes, parse_experiment_name
 from inference import run_nnunet_inference
 from uncertainty import average_predictions
+import tempfile
 
 
 def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: dict):
