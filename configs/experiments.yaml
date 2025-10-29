@@ -1,25 +1,26 @@
 # in configs/experiments.yaml
 
 global:
-  prediction_folder_base: 'Code/final_experiments'
-  gpu_id: 0
+  prediction_folder_base: '/home/aiart/uncertainty-data/predictions_external_test_set/'
+  gpu_id: 1
 
 datasets:
-  Dataset005:
-    model_path: 'dataset/nnUnet_results/Dataset005_with_test_set/nnUNetTrainer__nnUNetPlans__3d_fullres'
-    test_folder: 'dataset/nnUNet_raw/Dataset005_with_test_set/imagesTs'
-    experiments:
-      - 'baseline_prediction'
-      - 'ensemble'
-      - 'TTA_5_ensemble'
-      - 'ensemble_T3'
-      - 'TTA_5_ensemble_T3'
-      - 'checkMMens'
-      - 'checkMMens_T3'
+  Dataset004_with_test_set:
+    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset004_with_test_set/nnUNetTrainer__nnUNetResEncUNetMPlans__3d_fullres/'
+    test_folder: '/home/aiart/uncertainty-data/external_test_set/'
+    gt_folder: '/home/aiart/uncertainty-data/external_test_set/labelsTs'
 
-  Dataset006:
-    model_path: 'dataset/nnUnet_results/Dataset006_with_test_set/nnUNetTrainer__nnUNetPlans__3d_fullres'
-    test_folder: 'dataset/nnUNet_raw/Dataset006_with_test_set/imagesTs'
     experiments:
       - 'baseline_prediction'
-      - 'ensemble'
+      - 'baseline_prediction_T1_5'
+      - 'baseline_prediction_T3'
+      - 'TTA_5'
+      - 'TTA_5_T1_5'
+      - 'TTA_5_T3'
+
+#  Dataset006:
+#    model_path: 'dataset/nnUnet_results/Dataset006_with_test_set/nnUNetTrainer__nnUNetPlans__3d_fullres'
+#    test_folder: 'dataset/nnUNet_raw/Dataset006_with_test_set/imagesTs'
+#    experiments:
+#      - 'baseline_prediction'
+#      - 'ensemble'

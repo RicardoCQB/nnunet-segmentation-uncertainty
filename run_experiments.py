@@ -9,9 +9,10 @@ from uncertainty import average_predictions
 import tempfile
 
 
-def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: dict):
+def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: dict, exp_name: str):
     """Processes a single test case according to the experiment config."""
     print(f"\n--- Processing Case: {case_path.stem} ---")
+    print(f"\n--- Experiment: {exp_name} | Case: {case_path.stem} ---")
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Check if already processed
@@ -69,7 +70,7 @@ def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: di
 
     # --- Step 3: Save final results ---
     save_nii_volumes(
-        original_img, final_mask, nib.load(gt_path),
+        [original_img, final_mask, nib.load(gt_path)],  # <-- Volumes are now a list
         save_dir=str(output_dir),
         filenames=("original_img.nii.gz", "mask_img.nii.gz", "gt_img.nii.gz")
     )
@@ -91,7 +92,7 @@ def main(config_path: str):
 
             prediction_folder = Path(exp_config['prediction_folder_base']) / exp_name
             test_folder = Path(exp_config['test_folder'])
-            gt_folder = test_folder.parent / 'labelsTs'
+            gt_folder = Path(exp_config['gt_folder'])
 
             # Loop through all test images
             for case_path in sorted(test_folder.glob("*_0000.nii.gz")):
@@ -99,7 +100,7 @@ def main(config_path: str):
                 gt_path = gt_folder / f"{prefix}.nii.gz"
                 output_dir = prediction_folder / prefix / "results_folder"
 
-                run_single_case(case_path, gt_path, output_dir, exp_config)
+                run_single_case(case_path, gt_path, output_dir, exp_config, exp_name)
 
 
 if __name__ == "__main__":
