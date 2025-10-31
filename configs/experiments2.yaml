@@ -1,0 +1,42 @@
+global:
+  prediction_folder_base: '/home/aiart/uncertainty-data/predictions_external_test_set'
+  gpu_id: 0
+
+# Define what your Checkpoint Ensembles are
+checkpoint_ensemble_definitions:
+  checkMMens: # This name must match the experiment name of the checkpoint ensemble below
+    fold: 0 # The single fold these checkpoints were saved from
+    checkpoints:
+      - "checkpoint_cycle0_ep399.pth" # Using 5 checkpoints for a fair comparison
+      - "checkpoint_cycle1_ep795.pth"
+      - "checkpoint_cycle1_ep799.pth"
+      - "checkpoint_cycle2_ep1195.pth"
+      - "checkpoint_cycle2_ep1199.pth"
+  # You could add other CE definitions here
+  # checkMMens_10:
+  #   trainer_name: "nnUNetTrainerMultiModalCycLR"
+  #   fold: 0
+  #   checkpoints: [ ... 10 checkpoints ... ]
+
+datasets:
+  Dataset004_with_test_set: # I'm renaming this for clarity, but the name doesn't matter
+    # This path MUST point to the folder for the CE trainer
+    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset004_with_test_set/nnUNetTrainerMultiModalCycLR__nnUNetResEncUNetMPlans__3d_fullres'
+    test_folder: '/home/aiart/uncertainty-data/external_test_set/'
+    gt_folder: '/home/aiart/uncertainty-data/external_test_set/labelsTs'
+    experiments:
+      - 'checkMMens'
+      - 'checkMMens_T1_5' # This will now work
+      - 'checkMMens_T3'
+      - 'TTA_5_checkMMens' # CE + TTA
+      - 'TTA_5_checkMMens_T1_5'
+      - 'TTA_5_checkMMens_T3'
+
+#  Dataset004_DE: # This is your normal (Deep Ensemble) dataset config
+#    # This path points to the folder for the standard trainer
+#    model_path: '/home/aiart/nnUNet_data/nnUNet_results/Dataset004_with_test_set/nnUNetTrainer__nnUNetPlans__3d_fullres'
+#    gt_folder: '/home/aiart/nnUNet_data/nnUNet_raw/Dataset004_with_test_set/labelsTs'
+#    experiments:
+#      - 'baseline_prediction'
+#      - 'ensemble' # This is a Deep Ensemble
+#      - 'TTA_5_ensemble' # This is DE + TTA

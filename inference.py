@@ -23,41 +23,61 @@ except ImportError:
 global_predictor_cache = {}
 
 
-def get_predictor(model_path: str,
-                  use_folds: Union[Tuple[Union[int, str]], None],
-                  checkpoint_name: str,
-                  device: torch.device) -> nnUNetPredictor:
+def get_predictor(
+        model_path: str,
+        device: torch.device,
+        ensemble: bool = False,
+        ce_checkpoint_list: Optional[List[str]] = None,
+        ce_fold: Optional[int] = None,
+        # ce_trainer_name: Optional[str] = None, # <-- REMOVED
+        de_checkpoint_name: str = 'checkpoint_final.pth'
+) -> nnUNetPredictor:
     """
-    Initializes and caches nnUNetPredictor objects to avoid reloading models.
+    Initializes and caches nnUNetPredictor objects.
+    Trainer name for CE is inferred from the checkpoint.
     """
-    # Create a unique key for the cache based on model path, folds, checkpoint, and device
-    cache_key = (model_path, tuple(use_folds) if use_folds else None, checkpoint_name, str(device))
 
+    if ce_checkpoint_list:
+        # Key for Checkpoint Ensemble
+        cache_key = (model_path, f"fold_{ce_fold}", tuple(ce_checkpoint_list), str(device))
+    else:
+        # Key for Deep Ensemble / baseline
+        folds_to_use = tuple(range(5)) if ensemble else (0,)
+        cache_key = (model_path, folds_to_use, de_checkpoint_name, str(device))
+
+    # --- UNCOMMENTED the cache logic ---
     if cache_key not in global_predictor_cache:
-        print(
-            f"Initializing new predictor for: {model_path} (Folds: {use_folds}, Chk: {checkpoint_name}, Device: {device})")
-
-        # --- IMPORTANT ---
-        # Set CUDA_VISIBLE_DEVICES *before* initializing the predictor
-        # This is crucial for nnU-Net to pick up the correct GPU
-        #os.environ['CUDA_VISIBLE_DEVICES'] = str(device.index)
+        # os.environ['CUDA_VISIBLE_DEVICES'] = str(device.index) # This line is handled in run_nnunet_inference
 
         predictor = nnUNetPredictor(
             tile_step_size=0.5,
             use_gaussian=True,
-            use_mirroring=True,  # Note: This is hardcoded; was this in your config?
+            use_mirroring=True,
             perform_everything_on_device=True,
             device=device,
-            verbose=False,  # Set to True for debugging
+            verbose=False,
             verbose_preprocessing=False,
-            allow_tqdm=False  # Disable tqdm for non-interactive use
+            allow_tqdm=False
         )
 
-        predictor.initialize_from_trained_model_folder(
-            model_path,
-            use_folds,
-            checkpoint_name
-        )
+        if ce_checkpoint_list:
+            # Initialize for Checkpoint Ensemble
+            print(f"Initializing Checkpoint Ensemble predictor for: {model_path}")
+            predictor.initialize_for_checkpoint_ensemble(
+                model_path,
+                ce_fold,
+                ce_checkpoint_list
+            )
+        else:
+            # Initialize for Deep Ensemble or baseline
+            print(f"Initializing Deep Ensemble/Baseline predictor for: {model_path}")
+            folds_to_use = tuple(range(5)) if ensemble else (0,)
+            predictor.initialize_from_trained_model_folder(
+                model_path,
+                folds_to_use,
+                de_checkpoint_name
+            )
+
         global_predictor_cache[cache_key] = predictor
 
     return global_predictor_cache[cache_key]
@@ -65,91 +85,85 @@ def get_predictor(model_path: str,
 
 def run_nnunet_inference(input_paths: List[Path],
                          output_dir: Path,
-                         model_path: str,
-                         gpu_id: int,
-                         ensemble: bool = False,
-                         tta_level: float = 1.0,  # This is the Temperature
-                         checkpoint_name: str = None,
-                         save_logits: bool = False) -> List[Path]:
+                         config: dict) -> List[Path]:
     """
     A unified function to run nnU-Net prediction using the Python API.
-
-    Args:
-        input_paths: A list of Paths to the input images (e.g., [Path('..._0000.nii.gz')])
-        output_dir: The directory where results should be saved.
-        ... (other args) ...
-
-    Returns:
-        A list of Paths to the saved segmentation files.
+    'config' dict contains all necessary parameters.
     """
 
-    # 1. Set up device and environment
-    # We must set this environment variable *before* torch.device() or any CUDA call
-    # This ensures this process (and the nnU-Net code it calls) only sees the specified GPU
+    # 1. Pop all relevant keys from the config dict
+    model_path = config.pop('model_path')
+    gpu_id = config.pop('gpu_id')
+    tta_level = config.pop('T', 1.0)
+
+    # CE-specific args (will be None if not a CE)
+    ce_checkpoint_list = config.pop('ce_checkpoint_list', None)
+    ce_fold = config.pop('ce_fold', None)
+
+    # DE-specific args
+    ensemble = config.pop('ensemble', False)
+    de_checkpoint_name = config.pop('de_checkpoint', 'checkpoint_final.pth')
+    save_logits = config.pop('save_logits', False)
+
+    # 2. Set up device and environment
     os.environ['CUDA_VISIBLE_DEVICES'] = str(gpu_id)
-    device = torch.device('cuda')  # Now 'cuda' will map to the correct GPU (e.g., original GPU 1 becomes 'cuda:0')
+    device = torch.device('cuda')
 
-    # 2. Determine folds and checkpoint name
-    folds_to_use = tuple(range(5)) if ensemble else (0,)  # nnU-Net expects a tuple
-    chk_name = checkpoint_name if checkpoint_name else 'checkpoint_final.pth'
+    print("Checkpoint Ensemble Checkpoints:", ce_checkpoint_list)
+    print(ce_checkpoint_list)
 
-    # 3. Get the initialized predictor (from cache or create new)
+    # 3. Get the initialized predictor
     try:
         predictor = get_predictor(
             model_path=model_path,
-            use_folds=folds_to_use,
-            checkpoint_name=chk_name,
-            device=device
+            device=device,
+            ensemble=ensemble,
+            ce_checkpoint_list=ce_checkpoint_list,
+            ce_fold=ce_fold,
+            de_checkpoint_name=de_checkpoint_name
         )
+    # ... (rest of the function is the same) ...
     except Exception as e:
         print(f"--- ERROR initializing predictor on GPU {gpu_id} ---")
-        print(f"Model: {model_path}, Folds: {folds_to_use}, Checkpoint: {chk_name}")
+        print(f"Config (pruned): {config}")  # Print remaining config
         print(f"Error: {e}")
-        print("This often happens if the model was trained on a different nnU-Net version or if CUDA is misconfigured.")
         print("--------------------------------------------------")
         raise e
 
     # 4. Set custom parameters (Temperature, Save Logits)
-    # These attributes are in your custom nnUNetPredictor class
     predictor.temperature = tta_level
     predictor.save_logits = save_logits
 
-    # 5. Format inputs/outputs for the API
-    # The API expects a List[List[str]] for input and List[str] for output files
-
-    # `input_paths` is a List[Path] for a single case, e.g., [Path('..._0000.nii.gz')]
-    # We need to convert it to List[List[str]]: [['..._0000.nii.gz']]
+    # ... (rest of the function is the same: formatting paths, run_nnunet_inference call, returning file paths) ...
     list_of_lists = [[str(p) for p in input_paths]]
-
-    # Get the base case name, e.g., "AUTOMI_00045"
-    file_suffix = "_0000.nii.gz"  # Assumes nnU-Net v2 convention
-    prefix = input_paths[0].name.replace(file_suffix, "")
-
-    # Create the full truncated output path, e.g., ".../results_folder/AUTOMI_00045"
+    filename = input_paths[0].name
+    if filename.endswith(".nii.gz"):
+        prefix = filename[:-len(".nii.gz")]
+    else:
+        prefix = filename
+    if prefix.endswith("_0000"): prefix = prefix[:-len("_0000")]
     output_filename_truncated = [str(output_dir / prefix)]
-    output_dir.mkdir(parents=True, exist_ok=True)  # Ensure output dir exists
-
-    # 6. Run prediction
+    output_dir.mkdir(parents=True, exist_ok=True)
     print(f"Running prediction for {prefix} on GPU {gpu_id} (T={tta_level})...")
     predictor.predict_from_files(
         list_of_lists_or_source_folder=list_of_lists,
         output_folder_or_list_of_truncated_output_files=output_filename_truncated,
-        save_probabilities=True,  # Hardcoded to True, as your script needs probabilities
-        overwrite=True,  # Overwrite existing files
+        save_probabilities=True,
+        overwrite=True,
         num_processes_preprocessing=2,
         num_processes_segmentation_export=2,
         folder_with_segs_from_prev_stage=None,
         num_parts=1,
         part_id=0
     )
-
-    # 7. Return the path to the expected output file
-    # The API saves as ".../prefix.nii.gz" and ".../prefix.npz"
     expected_output_file = Path(output_filename_truncated[0] + ".nii.gz")
-
     if not expected_output_file.exists():
-        print(f"[Warning] Prediction finished but expected output file not found: {expected_output_file}")
-        # Fallback in case prediction returns something different
-        return [p for p in output_dir.glob(f"{prefix}*.nii.gz")]
-
+        print(f"[Warning] Expected output file not found: {expected_output_file}")
+        fallback_files = list(output_dir.glob(f"{prefix}*.nii.gz"))
+        if fallback_files:
+            print(f"[Info] Found fallback file: {fallback_files[0]}")
+            return fallback_files
+        else:
+            print(f"[Error] No output file found for prefix {prefix} in {output_dir}")
+            return []
     return [expected_output_file]

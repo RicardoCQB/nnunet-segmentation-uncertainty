@@ -32,6 +32,48 @@ from nnunetv2.utilities.json_export import recursive_fix_for_json_export
 from nnunetv2.utilities.label_handling.label_handling import determine_num_input_channels
 from nnunetv2.utilities.plans_handling.plans_handler import PlansManager, ConfigurationManager
 from nnunetv2.utilities.utils import create_lists_from_splitted_dataset_folder
+from nnunetv2.inference.export_prediction import resample_and_save
+
+
+def export_probabilities_from_logits(predicted_logits: torch.Tensor,
+                                     properties: dict,
+                                     configuration_manager: ConfigurationManager,
+                                     plans_manager: PlansManager,
+                                     dataset_json: dict,
+                                     output_filename_truncated: str,
+                                     save_probabilities: bool = False):
+    """
+    This is a custom export function that saves the PROBABILITIES (softmax)
+    to the .nii.gz file, not the binary segmentation.
+    It also saves the .npz file if save_probabilities is True.
+    """
+    # Apply softmax to logits to get probabilities
+    probabilities = torch.softmax(predicted_logits, dim=0)
+
+    # --- Save the PROBABILITIES to the .nii.gz file ---
+    # We save channel 1 (the foreground probability) as a float32 image
+    # (Assuming binary segmentation, probabilities shape is (2, X, Y, Z))
+    if probabilities.shape[0] < 2:
+        raise RuntimeError(f"Expected at least 2 channels for softmax output, but got {probabilities.shape[0]}")
+
+    foreground_probabilities = probabilities[1].cpu().numpy().astype(np.float32)
+
+    # Use nnU-Net's resample_and_save to handle resampling to original shape
+    resample_and_save(
+        foreground_probabilities,  # The float32 probability data
+        properties,
+        output_filename_truncated + '.nii.gz',  # The .nii.gz path
+        configuration_manager,
+        plans_manager,
+        dataset_json
+    )
+
+    # Also save the .npz file if requested (for consistency)
+    if save_probabilities:
+        np.savez_compressed(
+            output_filename_truncated + '.npz',
+            softmax_pred=probabilities.cpu().numpy().astype(np.float32)
+        )
 
 
 class nnUNetPredictor(object):
@@ -62,11 +104,76 @@ class nnUNetPredictor(object):
         self.device = device
         self.perform_everything_on_device = perform_everything_on_device
 
+    import inspect
+    import itertools
+    import multiprocessing
+    import os
+    from copy import deepcopy
+    from time import sleep
+    from typing import Tuple, Union, List, Optional
+
+    import numpy as np
+    import torch
+    from acvl_utils.cropping_and_padding.padding import pad_nd_image
+    from batchgenerators.dataloading.multi_threaded_augmenter import MultiThreadedAugmenter
+    from batchgenerators.utilities.file_and_folder_operations import load_json, join, isfile, maybe_mkdir_p, isdir, \
+        subdirs, \
+        save_json
+    from torch import nn
+    from torch._dynamo import OptimizedModule
+    from torch.nn.parallel import DistributedDataParallel
+    from tqdm import tqdm
+
+    import nnunetv2
+    from nnunetv2.configuration import default_num_processes
+    from nnunetv2.inference.data_iterators import PreprocessAdapterFromNpy, preprocessing_iterator_fromfiles, \
+        preprocessing_iterator_fromnpy
+    from nnunetv2.inference.export_prediction import export_prediction_from_logits, \
+        convert_predicted_logits_to_segmentation_with_correct_shape
+    from nnunetv2.inference.sliding_window_prediction import compute_gaussian, \
+        compute_steps_for_sliding_window
+    from nnunetv2.utilities.file_path_utilities import get_output_folder, check_workers_alive_and_busy
+    from nnunetv2.utilities.find_class_by_name import recursive_find_python_class
+    from nnunetv2.utilities.helpers import empty_cache, dummy_context
+    from nnunetv2.utilities.json_export import recursive_fix_for_json_export
+    from nnunetv2.utilities.label_handling.label_handling import determine_num_input_channels
+    from nnunetv2.utilities.plans_handling.plans_handler import PlansManager, ConfigurationManager
+    from nnunetv2.utilities.utils import create_lists_from_splitted_dataset_folder
+
+    class nnUNetPredictor(object):
+        def __init__(self,
+                     tile_step_size: float = 0.5,
+                     use_gaussian: bool = True,
+                     use_mirroring: bool = True,
+                     perform_everything_on_device: bool = True,
+                     device: torch.device = torch.device('cuda'),
+                     verbose: bool = False,
+                     verbose_preprocessing: bool = False,
+                     allow_tqdm: bool = True):
+            self.verbose = verbose
+            self.verbose_preprocessing = verbose_preprocessing
+            self.allow_tqdm = allow_tqdm
+
+            self.plans_manager, self.configuration_manager, self.list_of_parameters, self.network, self.dataset_json, \
+                self.trainer_name, self.allowed_mirroring_axes, self.label_manager = None, None, None, None, None, None, None, None
+
+            self.tile_step_size = tile_step_size
+            self.use_gaussian = use_gaussian
+            self.use_mirroring = use_mirroring
+            if device.type == 'cuda':
+                torch.backends.cudnn.benchmark = True
+            else:
+                print(f'perform_everything_on_device=True is only supported for cuda devices! Setting this to False')
+                perform_everything_on_device = False
+            self.device = device
+            self.perform_everything_on_device = perform_everything_on_device
+
+
     def initialize_from_trained_model_folder(self, model_training_output_dir: str,
                                              use_folds: Union[Tuple[Union[int, str]], None],
                                              checkpoint_name: str = 'checkpoint_final.pth'):
         """
-        This is used when making predictions with a trained model
+        This is used when making predictions with a trained model (Standard or Deep Ensemble)
         """
         if use_folds is None:
             use_folds = nnUNetPredictor.auto_detect_available_folds(model_training_output_dir, checkpoint_name)
@@ -120,6 +227,85 @@ class nnUNetPredictor(object):
         self.trainer_name = trainer_name
         self.allowed_mirroring_axes = inference_allowed_mirroring_axes
         self.label_manager = plans_manager.get_label_manager(dataset_json)
+        if ('nnUNet_compile' in os.environ.keys()) and (os.environ['nnUNet_compile'].lower() in ('true', '1', 't')) \
+                and not isinstance(self.network, OptimizedModule):
+            print('Using torch.compile')
+            self.network = torch.compile(self.network)
+
+
+    def initialize_for_checkpoint_ensemble(self, model_training_output_dir: str,
+                                           use_fold: Union[int, str],
+                                           checkpoint_names: List[str]):
+        """
+        Initializes the predictor for a checkpoint ensemble (multiple checkpoints, single fold).
+        Trainer name is inferred from the first checkpoint.
+        """
+        print(f"Initializing for Checkpoint Ensemble: {len(checkpoint_names)} checkpoints from fold {use_fold}")
+
+        # Load plans and dataset info
+        dataset_json = load_json(join(model_training_output_dir, 'dataset.json'))
+        plans = load_json(join(model_training_output_dir, 'plans.json'))
+        plans_manager = PlansManager(plans)
+
+        parameters = []
+        trainer_name = None  # Will be set from the first checkpoint
+
+        for i, chk_name in enumerate(checkpoint_names):
+            checkpoint_path = join(model_training_output_dir, f'fold_{use_fold}', chk_name)
+            if not isfile(checkpoint_path):
+                raise FileNotFoundError(f"Checkpoint file not found: {checkpoint_path}")
+
+            checkpoint = torch.load(checkpoint_path, map_location=torch.device('cpu'), weights_only=False)
+
+            if i == 0:
+                # Get configuration AND trainer_name from the first checkpoint
+                configuration_name = checkpoint['init_args']['configuration']
+                inference_allowed_mirroring_axes = checkpoint.get('inference_allowed_mirroring_axes')
+                trainer_name = checkpoint['trainer_name']
+                print(f"  -> Inferred trainer name: {trainer_name}")
+
+            parameters.append(checkpoint['network_weights'])
+
+        if trainer_name is None:
+            raise RuntimeError("Could not infer trainer_name from any checkpoints.")
+
+        configuration_manager = plans_manager.get_configuration(configuration_name)
+
+        print(f"  -> Found trainer_name in checkpoint: {trainer_name}")
+        trainer_name = "nnUNetTrainer"  # <-- ADDED THIS LINE
+        print(f"  -> Overriding to use default '{trainer_name}' for inference.")
+
+        # Restore network architecture using the INFERRED trainer name
+        num_input_channels = determine_num_input_channels(plans_manager, configuration_manager, dataset_json)
+        trainer_class = recursive_find_python_class(join(nnunetv2.__path__[0], "training", "nnUNetTrainer"),
+                                                    trainer_name, 'nnunetv2.training.nnUNetTrainer')
+        if trainer_class is None:
+            raise RuntimeError(f'Unable to locate trainer class {trainer_name} in nnunetv2.training.nnUNetTrainer.')
+
+        network = trainer_class.build_network_architecture(
+            configuration_manager.network_arch_class_name,
+            configuration_manager.network_arch_init_kwargs,
+            configuration_manager.network_arch_init_kwargs_req_import,
+            num_input_channels,
+            plans_manager.get_label_manager(dataset_json).num_segmentation_heads,
+            enable_deep_supervision=False
+        )
+
+        # Set all class attributes
+        self.plans_manager = plans_manager
+        self.configuration_manager = configuration_manager
+        self.list_of_parameters = parameters  # This list now contains all checkpoint weights
+        self.network = network
+
+        # Load the first checkpoint's weights as the initial state
+        if parameters:
+            network.load_state_dict(parameters[0])
+
+        self.dataset_json = dataset_json
+        self.trainer_name = trainer_name  # Save the inferred trainer name
+        self.allowed_mirroring_axes = inference_allowed_mirroring_axes
+        self.label_manager = plans_manager.get_label_manager(dataset_json)
+
         if ('nnUNet_compile' in os.environ.keys()) and (os.environ['nnUNet_compile'].lower() in ('true', '1', 't')) \
                 and not isinstance(self.network, OptimizedModule):
             print('Using torch.compile')
@@ -396,7 +582,7 @@ class nnUNetPredictor(object):
                     print('sending off prediction to background worker for resampling and export')
                     r.append(
                         export_pool.starmap_async(
-                            export_prediction_from_logits,
+                            export_probabilities_from_logits,
                             ((prediction, properties, self.configuration_manager, self.plans_manager,
                               self.dataset_json, ofile, save_probabilities),)
                         )
