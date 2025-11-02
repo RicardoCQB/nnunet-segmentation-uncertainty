@@ -1,25 +1,16 @@
 # inference.py
-# This script now uses the nnUNetPredictor API directly, bypassing subprocess.
+# This script now uses the nnUNetPredictor API (predict_single_npy_array)
+# This avoids multiprocessing pool issues with 'properties' dictionaries.
 
 import os
 from pathlib import Path
 from typing import List, Union, Tuple, Optional
 import torch
 import numpy as np
-
-# Import the nnUNetPredictor class from your modified file
-# This assumes predict_from_raw_data.py is in the same directory
-try:
-    from predict_from_raw_data import nnUNetPredictor
-except ImportError:
-    print("\n--- ERROR ---")
-    print("Could not import nnUNetPredictor from predict_from_raw_data.py.")
-    print("Please ensure 'predict_from_raw_data.py' is in the same directory as 'inference.py'.")
-    print("-------------")
-    raise
+import nibabel as nib
+from predict_from_raw_data import nnUNetPredictor
 
 # Global cache to store initialized predictors
-# This prevents reloading the model for every single patient
 global_predictor_cache = {}
 
 
@@ -29,26 +20,19 @@ def get_predictor(
         ensemble: bool = False,
         ce_checkpoint_list: Optional[List[str]] = None,
         ce_fold: Optional[int] = None,
-        # ce_trainer_name: Optional[str] = None, # <-- REMOVED
         de_checkpoint_name: str = 'checkpoint_final.pth'
 ) -> nnUNetPredictor:
     """
     Initializes and caches nnUNetPredictor objects.
-    Trainer name for CE is inferred from the checkpoint.
     """
 
     if ce_checkpoint_list:
-        # Key for Checkpoint Ensemble
         cache_key = (model_path, f"fold_{ce_fold}", tuple(ce_checkpoint_list), str(device))
     else:
-        # Key for Deep Ensemble / baseline
         folds_to_use = tuple(range(5)) if ensemble else (0,)
         cache_key = (model_path, folds_to_use, de_checkpoint_name, str(device))
 
-    # --- UNCOMMENTED the cache logic ---
     if cache_key not in global_predictor_cache:
-        # os.environ['CUDA_VISIBLE_DEVICES'] = str(device.index) # This line is handled in run_nnunet_inference
-
         predictor = nnUNetPredictor(
             tile_step_size=0.5,
             use_gaussian=True,
@@ -61,7 +45,6 @@ def get_predictor(
         )
 
         if ce_checkpoint_list:
-            # Initialize for Checkpoint Ensemble
             print(f"Initializing Checkpoint Ensemble predictor for: {model_path}")
             predictor.initialize_for_checkpoint_ensemble(
                 model_path,
@@ -69,7 +52,6 @@ def get_predictor(
                 ce_checkpoint_list
             )
         else:
-            # Initialize for Deep Ensemble or baseline
             print(f"Initializing Deep Ensemble/Baseline predictor for: {model_path}")
             folds_to_use = tuple(range(5)) if ensemble else (0,)
             predictor.initialize_from_trained_model_folder(
@@ -83,9 +65,15 @@ def get_predictor(
     return global_predictor_cache[cache_key]
 
 
-def run_nnunet_inference(input_paths: List[Path],
-                         output_dir: Path,
-                         config: dict) -> List[Path]:
+def run_nnunet_inference(
+        input_paths: List[Path],
+        output_dir: Path,
+        config: dict,
+        # --- ADDED: Pass affine/header directly ---
+        affine: np.ndarray,
+        header
+        # --- END ADDED ---
+) -> List[Path]:
     """
     A unified function to run nnU-Net prediction using the Python API.
     'config' dict contains all necessary parameters.
@@ -96,11 +84,8 @@ def run_nnunet_inference(input_paths: List[Path],
     gpu_id = config.pop('gpu_id')
     tta_level = config.pop('T', 1.0)
 
-    # CE-specific args (will be None if not a CE)
     ce_checkpoint_list = config.pop('ce_checkpoint_list', None)
     ce_fold = config.pop('ce_fold', None)
-
-    # DE-specific args
     ensemble = config.pop('ensemble', False)
     de_checkpoint_name = config.pop('de_checkpoint', 'checkpoint_final.pth')
     save_logits = config.pop('save_logits', False)
@@ -108,9 +93,6 @@ def run_nnunet_inference(input_paths: List[Path],
     # 2. Set up device and environment
     os.environ['CUDA_VISIBLE_DEVICES'] = str(gpu_id)
     device = torch.device('cuda')
-
-    print("Checkpoint Ensemble Checkpoints:", ce_checkpoint_list)
-    print(ce_checkpoint_list)
 
     # 3. Get the initialized predictor
     try:
@@ -122,48 +104,61 @@ def run_nnunet_inference(input_paths: List[Path],
             ce_fold=ce_fold,
             de_checkpoint_name=de_checkpoint_name
         )
-    # ... (rest of the function is the same) ...
     except Exception as e:
         print(f"--- ERROR initializing predictor on GPU {gpu_id} ---")
-        print(f"Config (pruned): {config}")  # Print remaining config
+        print(f"Config (pruned): {config}")
         print(f"Error: {e}")
         print("--------------------------------------------------")
         raise e
 
     # 4. Set custom parameters (Temperature, Save Logits)
     predictor.temperature = tta_level
-    predictor.save_logits = save_logits
+    predictor.save_logits = save_logits  # Note: predict_single_npy_array may not support this
 
-    # ... (rest of the function is the same: formatting paths, run_nnunet_inference call, returning file paths) ...
-    list_of_lists = [[str(p) for p in input_paths]]
-    filename = input_paths[0].name
-    if filename.endswith(".nii.gz"):
-        prefix = filename[:-len(".nii.gz")]
-    else:
-        prefix = filename
-    if prefix.endswith("_0000"): prefix = prefix[:-len("_0000")]
-    output_filename_truncated = [str(output_dir / prefix)]
-    output_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Running prediction for {prefix} on GPU {gpu_id} (T={tta_level})...")
-    predictor.predict_from_files(
-        list_of_lists_or_source_folder=list_of_lists,
-        output_folder_or_list_of_truncated_output_files=output_filename_truncated,
-        save_probabilities=True,
-        overwrite=True,
-        num_processes_preprocessing=2,
-        num_processes_segmentation_export=2,
-        folder_with_segs_from_prev_stage=None,
-        num_parts=1,
-        part_id=0
+    # 5. Load image data and create properties
+    input_image_data = nib.load(input_paths[0]).get_fdata().astype(np.float32)
+    # nnU-Net requires (channels, x, y, z)
+    if input_image_data.ndim == 3:
+        input_image_data = input_image_data[None, ...]  # Add channel dimension
+
+    # Get spacing from header
+    spacing = header.get_zooms()[:3]
+
+    # Create the properties dict nnU-Net expects
+    properties = {
+        'spacing': spacing,
+        # We pass affine/header here for saving, not for preprocessing
+        'nibabel_affine': affine,
+        'nibabel_header': header
+    }
+
+    # 6. Run prediction (in-process, no multiprocessing pool)
+    print(f"Running prediction for {input_paths[0].name} on GPU {gpu_id} (T={tta_level})...")
+
+    # This method returns the segmentation/probabilities directly
+    segmentation, probabilities = predictor.predict_single_npy_array(
+        input_image=input_image_data,
+        image_properties=properties,
+        segmentation_previous_stage=None,
+        output_file_truncated=None,  # We don't want it to save
+        save_or_return_probabilities=True  # Request probabilities
     )
-    expected_output_file = Path(output_filename_truncated[0] + ".nii.gz")
-    if not expected_output_file.exists():
-        print(f"[Warning] Expected output file not found: {expected_output_file}")
-        fallback_files = list(output_dir.glob(f"{prefix}*.nii.gz"))
-        if fallback_files:
-            print(f"[Info] Found fallback file: {fallback_files[0]}")
-            return fallback_files
-        else:
-            print(f"[Error] No output file found for prefix {prefix} in {output_dir}")
-            return []
-    return [expected_output_file]
+
+    # `probabilities` is our float32 (channels, x, y, z) array. We want channel 1.
+    if probabilities.ndim == 4:
+        foreground_probabilities = probabilities[1].astype(np.float32)
+    else:
+        # Fallback if it only returns one channel (less likely)
+        foreground_probabilities = probabilities.astype(np.float32)
+
+    # 7. Save the probabilistic mask
+    output_dir.mkdir(parents=True, exist_ok=True)
+    prefix = input_paths[0].name.replace("_0000.nii.gz", "").replace(".nii.gz", "")
+    output_filepath = output_dir / f"{prefix}.nii.gz"
+
+    prob_img = nib.Nifti1Image(foreground_probabilities, affine, header)
+    nib.save(prob_img, output_filepath)
+
+    print(f"  -> Probabilistic mask saved to: {output_filepath}")
+
+    return [output_filepath]

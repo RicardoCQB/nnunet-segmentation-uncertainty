@@ -4,15 +4,12 @@ import multiprocessing
 import os
 from copy import deepcopy
 from time import sleep
-from typing import Tuple, Union, List, Optional
 
-import numpy as np
 import torch
 from acvl_utils.cropping_and_padding.padding import pad_nd_image
 from batchgenerators.dataloading.multi_threaded_augmenter import MultiThreadedAugmenter
 from batchgenerators.utilities.file_and_folder_operations import load_json, join, isfile, maybe_mkdir_p, isdir, subdirs, \
     save_json
-from torch import nn
 from torch._dynamo import OptimizedModule
 from torch.nn.parallel import DistributedDataParallel
 from tqdm import tqdm
@@ -32,7 +29,9 @@ from nnunetv2.utilities.json_export import recursive_fix_for_json_export
 from nnunetv2.utilities.label_handling.label_handling import determine_num_input_channels
 from nnunetv2.utilities.plans_handling.plans_handler import PlansManager, ConfigurationManager
 from nnunetv2.utilities.utils import create_lists_from_splitted_dataset_folder
-from nnunetv2.inference.export_prediction import resample_and_save
+import scipy.ndimage
+import nibabel as nib # Make sure nibabel is imported
+import numpy as np  # Make sure numpy is imported
 
 
 def export_probabilities_from_logits(predicted_logits: torch.Tensor,
@@ -43,37 +42,72 @@ def export_probabilities_from_logits(predicted_logits: torch.Tensor,
                                      output_filename_truncated: str,
                                      save_probabilities: bool = False):
     """
-    This is a custom export function that saves the PROBABILITIES (softmax)
-    to the .nii.gz file, not the binary segmentation.
-    It also saves the .npz file if save_probabilities is True.
+    Saves probabilities, getting affine/header from the original input file path
+    stored in properties['list_of_image_files'].
     """
-    # Apply softmax to logits to get probabilities
-    probabilities = torch.softmax(predicted_logits, dim=0)
+    try:
+        # 1. Get probabilities and resample
+        probabilities = torch.softmax(predicted_logits, dim=0).cpu()
+        if probabilities.shape[0] < 2:
+            raise RuntimeError(f"Expected at least 2 channels, got {probabilities.shape[0]}")
 
-    # --- Save the PROBABILITIES to the .nii.gz file ---
-    # We save channel 1 (the foreground probability) as a float32 image
-    # (Assuming binary segmentation, probabilities shape is (2, X, Y, Z))
-    if probabilities.shape[0] < 2:
-        raise RuntimeError(f"Expected at least 2 channels for softmax output, but got {probabilities.shape[0]}")
+        foreground_probabilities = probabilities[1].numpy().astype(np.float32)
 
-    foreground_probabilities = probabilities[1].cpu().numpy().astype(np.float32)
+        current_shape = np.array(foreground_probabilities.shape)
+        target_shape = np.array(properties['shape_before_cropping'])
 
-    # Use nnU-Net's resample_and_save to handle resampling to original shape
-    resample_and_save(
-        foreground_probabilities,  # The float32 probability data
-        properties,
-        output_filename_truncated + '.nii.gz',  # The .nii.gz path
-        configuration_manager,
-        plans_manager,
-        dataset_json
-    )
+        resampled_foreground_prob = foreground_probabilities
+        if not np.all(current_shape == target_shape):
+            zoom_factors = target_shape / current_shape
+            resampled_foreground_prob = scipy.ndimage.zoom(foreground_probabilities, zoom_factors, order=3,
+                                                           mode='nearest')
 
-    # Also save the .npz file if requested (for consistency)
-    if save_probabilities:
-        np.savez_compressed(
-            output_filename_truncated + '.npz',
-            softmax_pred=probabilities.cpu().numpy().astype(np.float32)
+        # --- NEW FIX ---
+        # 2. Get original input file path from properties
+        # 'list_of_image_files' should be a list of file paths for each channel
+        if 'list_of_image_files' not in properties or not properties['list_of_image_files']:
+            print("\n[DEBUG] --- KEY ERROR ---")
+            print("Could not find 'list_of_image_files' in properties dict.")
+            print(f"All available keys are: {list(properties.keys())}")
+            print("-----------------------\n")
+            raise KeyError("Could not find 'list_of_image_files' in properties dict.")
+
+        # We use the path of the first channel (index 0) to get metadata
+        original_image_path = properties['list_of_image_files'][0]
+
+        # Load the *original* image (or reference) just to get its metadata
+        original_nii = nib.load(original_image_path)
+        original_affine = original_nii.affine
+        original_header = original_nii.header
+        # --- END NEW FIX ---
+
+        # 3. Save as .nii.gz using the retrieved metadata
+        output_filename = output_filename_truncated + '.nii.gz'
+        nib.save(
+            nib.Nifti1Image(resampled_foreground_prob, original_affine, original_header),
+            output_filename
         )
+
+        if save_probabilities:
+            np.savez_compressed(
+                output_filename_truncated + '.npz',
+                softmax_pred=probabilities.numpy().astype(np.float32)
+            )
+
+    except KeyError as e:
+        print(f"\n[DEBUG] --- KEY ERROR ---")
+        print(f"Failed to find key: {e}")
+        print(f"All keys in properties were: {list(properties.keys())}")
+        if 'sitk_stuff' in properties:
+            print(f"Keys in properties['sitk_stuff']: {list(properties['sitk_stuff'].keys())}")
+        print(f"-----------------------\n")
+        raise e
+    except Exception as e:
+        print(f"\n[DEBUG] --- UNEXPECTED ERROR in export ---")
+        print(f"Error: {e}")
+        print(f"All keys in properties were: {list(properties.keys())}")
+        print(f"-----------------------\n")
+        raise e
 
 
 class nnUNetPredictor(object):
@@ -104,41 +138,15 @@ class nnUNetPredictor(object):
         self.device = device
         self.perform_everything_on_device = perform_everything_on_device
 
-    import inspect
-    import itertools
-    import multiprocessing
-    import os
-    from copy import deepcopy
-    from time import sleep
+
     from typing import Tuple, Union, List, Optional
 
     import numpy as np
     import torch
-    from acvl_utils.cropping_and_padding.padding import pad_nd_image
-    from batchgenerators.dataloading.multi_threaded_augmenter import MultiThreadedAugmenter
-    from batchgenerators.utilities.file_and_folder_operations import load_json, join, isfile, maybe_mkdir_p, isdir, \
-        subdirs, \
-        save_json
     from torch import nn
-    from torch._dynamo import OptimizedModule
-    from torch.nn.parallel import DistributedDataParallel
-    from tqdm import tqdm
-
-    import nnunetv2
     from nnunetv2.configuration import default_num_processes
-    from nnunetv2.inference.data_iterators import PreprocessAdapterFromNpy, preprocessing_iterator_fromfiles, \
-        preprocessing_iterator_fromnpy
-    from nnunetv2.inference.export_prediction import export_prediction_from_logits, \
-        convert_predicted_logits_to_segmentation_with_correct_shape
-    from nnunetv2.inference.sliding_window_prediction import compute_gaussian, \
-        compute_steps_for_sliding_window
-    from nnunetv2.utilities.file_path_utilities import get_output_folder, check_workers_alive_and_busy
-    from nnunetv2.utilities.find_class_by_name import recursive_find_python_class
-    from nnunetv2.utilities.helpers import empty_cache, dummy_context
-    from nnunetv2.utilities.json_export import recursive_fix_for_json_export
-    from nnunetv2.utilities.label_handling.label_handling import determine_num_input_channels
     from nnunetv2.utilities.plans_handling.plans_handler import PlansManager, ConfigurationManager
-    from nnunetv2.utilities.utils import create_lists_from_splitted_dataset_folder
+
 
     class nnUNetPredictor(object):
         def __init__(self,

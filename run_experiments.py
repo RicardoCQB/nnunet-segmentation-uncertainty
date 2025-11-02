@@ -6,42 +6,62 @@ from utils import augment_img, deaugment_mask, save_nii_volumes, parse_experimen
 from inference import run_nnunet_inference  # We only need this one
 from uncertainty import average_predictions
 import tempfile
+import shutil
 
 
 def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: dict, exp_name: str):
     """
-    Processes a single test case, saves only the final averaged probability mask,
-    and deletes all intermediate files.
+    Processes a single test case, loads all predictions into memory,
+    deletes intermediate files, then averages.
     """
     print(f"\n--- Experiment: {exp_name} | Case: {case_path.stem} ---")
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Define final output path
     final_prob_mask_path = output_dir / "mask_img.nii.gz"
-
-    # Check if final file already exists
     if final_prob_mask_path.exists():
         print(f"[SKIP] Already processed: {case_path.stem}")
         return
 
     original_img = nib.load(case_path)
+    original_affine = original_img.affine
+    original_header = original_img.header
+
     predictions_to_average = []  # This will hold NIfTI objects
 
     # --- Step 1: Get Predictions ---
 
-    # Run inference on original image in a temporary directory
-    with tempfile.TemporaryDirectory() as tmp_base_dir:
-        base_config = copy.deepcopy(config)
-        base_pred_path = run_nnunet_inference(
-            input_paths=[case_path],
-            output_dir=Path(tmp_base_dir),  # Save to temp dir
-            config=base_config
-        )[0]
+    # --- MODIFIED BASE INFERENCE ---
+    base_output_dir = output_dir / "inference_base"  # This is a temporary dir
+    base_config = copy.deepcopy(config)
 
-        # Load the probabilistic image from the temp path
-        base_pred_img = nib.load(base_pred_path)
-        predictions_to_average.append(base_pred_img)
-        # Temp dir is deleted here
+    base_pred_path = run_nnunet_inference(
+        input_paths=[case_path],
+        output_dir=base_output_dir,
+        config=base_config,
+        affine=original_affine,
+        header=original_header
+    )[0]
+
+    print(f"  -> Loading baseline prediction: {base_pred_path.name}")
+    # 1. Load the proxy object
+    temp_img = nib.load(base_pred_path)
+    # 2. Extract all data into memory
+    base_data = temp_img.get_fdata()
+    base_affine = temp_img.affine
+    base_header = temp_img.header
+
+    # 3. Clean up the temp folder *immediately*
+    try:
+        shutil.rmtree(base_output_dir)
+        print(f"  -> Deleted temp dir: {base_output_dir.name}")
+    except OSError as e:
+        print(f"  [Warning] Could not delete temp dir {base_output_dir}: {e}")
+
+    # 4. Create a new, in-memory NIfTI object (not a proxy)
+    base_pred_img = nib.Nifti1Image(base_data, base_affine, base_header)
+    # 5. Add the in-memory object to the list
+    predictions_to_average.append(base_pred_img)
+    # --- END MODIFICATION ---
 
     # Run Test-Time Augmentation (TTA) if enabled
     if config.get('tta', False):
@@ -50,7 +70,6 @@ def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: di
             print(f"  -> TTA Iteration {i + 1}/{num_aug}")
             aug_img, info = augment_img(original_img)
 
-            # Use a single temp directory for both TTA input and output
             with tempfile.TemporaryDirectory() as tmp_tta_dir:
                 tmp_aug_path = Path(tmp_tta_dir) / "aug_input.nii.gz"
                 nib.save(aug_img, tmp_aug_path)
@@ -60,18 +79,32 @@ def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: di
 
                 aug_pred_path = run_nnunet_inference(
                     input_paths=[tmp_aug_path],
-                    output_dir=tta_output_dir,  # Save to temp sub-dir
-                    config=tta_config
+                    output_dir=tta_output_dir,
+                    config=tta_config,
+                    affine=aug_img.affine,
+                    header=aug_img.header
                 )[0]
 
-                aug_pred_img = nib.load(aug_pred_path)
+                # --- MODIFIED TTA LOADING ---
+                # 1. Load TTA prediction proxy
+                temp_tta_img = nib.load(aug_pred_path)
+                # 2. Extract data into memory
+                aug_data = temp_tta_img.get_fdata()
+                aug_affine = temp_tta_img.affine
+                aug_header = temp_tta_img.header
+                # 3. Create in-memory object
+                aug_pred_img = nib.Nifti1Image(aug_data, aug_affine, aug_header)
+                # 4. De-augment the in-memory object
                 deaug_pred_img = deaugment_mask(aug_pred_img, info, order=1)
+                # 5. Append the final in-memory, de-augmented object
                 predictions_to_average.append(deaug_pred_img)
+                # --- END MODIFIED TTA LOADING ---
+
             # All temp TTA files are deleted here
 
     # --- Step 2: Average Predictions ---
     print(f"  -> Averaging {len(predictions_to_average)} prediction(s)...")
-    final_mask = average_predictions(predictions_to_average)  # Final probabilistic mask
+    final_mask = average_predictions(predictions_to_average)  # This list now contains only NIfTI objects
 
     # --- Step 3: Save final results ---
     print(f"  -> Saving final results to {output_dir.name}/")
@@ -80,7 +113,6 @@ def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: di
         save_dir=str(output_dir),
         filenames=("original_img.nii.gz", "mask_img.nii.gz", "gt_img.nii.gz")
     )
-
 
 def main(config_path: str):
     with open(config_path, 'r') as f:
