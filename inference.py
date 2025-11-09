@@ -9,18 +9,7 @@ import torch
 import numpy as np
 import nibabel as nib
 import shutil
-
-# Import the nnUNetPredictor class
-try:
-    from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
-except ImportError:
-    try:
-        from predict_from_raw_data import nnUNetPredictor
-
-        print("\n[Warning] Imported nnUNetPredictor from local directory.\n")
-    except ImportError:
-        print("\n--- FATAL ERROR: Cannot find nnUNetPredictor ---")
-        raise
+from predict_from_raw_data import nnUNetPredictor
 
 global_predictor_cache = {}
 

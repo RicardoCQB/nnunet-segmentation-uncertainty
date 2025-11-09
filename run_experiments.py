@@ -23,8 +23,8 @@ def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: di
         return
 
     original_img = nib.load(case_path)
-    original_affine = original_img.affine
-    original_header = original_img.header
+    #original_affine = original_img.affine
+    #original_header = original_img.header
 
     predictions_to_average = []  # This will hold NIfTI objects
 
@@ -37,9 +37,9 @@ def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: di
     base_pred_path = run_nnunet_inference(
         input_paths=[case_path],
         output_dir=base_output_dir,
-        config=base_config,
-        affine=original_affine,
-        header=original_header
+        config=base_config#,
+        #affine=original_affine,
+        #header=original_header
     )[0]
 
     print(f"  -> Loading baseline prediction: {base_pred_path.name}")
