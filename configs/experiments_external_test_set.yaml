@@ -1,4 +1,4 @@
-# in configs/experiments.yaml
+# in configs/experiments_external_test_set.yaml
 
 global:
   prediction_folder_base: '/home/aiart/uncertainty-data/predictions_external_test_set/'

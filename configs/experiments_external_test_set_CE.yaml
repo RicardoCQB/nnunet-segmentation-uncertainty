@@ -1,6 +1,6 @@
 global:
   prediction_folder_base: '/home/aiart/uncertainty-data/predictions_external_test_set'
-  gpu_id: 0
+  gpu_id: 1
 
 # Define what your Checkpoint Ensembles are
 checkpoint_ensemble_definitions:
@@ -31,12 +31,3 @@ datasets:
       - 'TTA_5_checkMMens' # CE + TTA
       - 'TTA_5_checkMMens_T1_5'
       - 'TTA_5_checkMMens_T3'
-
-#  Dataset004_DE: # This is your normal (Deep Ensemble) dataset config
-#    # This path points to the folder for the standard trainer
-#    model_path: '/home/aiart/nnUNet_data/nnUNet_results/Dataset004_with_test_set/nnUNetTrainer__nnUNetPlans__3d_fullres'
-#    gt_folder: '/home/aiart/nnUNet_data/nnUNet_raw/Dataset004_with_test_set/labelsTs'
-#    experiments:
-#      - 'baseline_prediction'
-#      - 'ensemble' # This is a Deep Ensemble
-#      - 'TTA_5_ensemble' # This is DE + TTA
