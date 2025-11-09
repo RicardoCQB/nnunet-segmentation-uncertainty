@@ -14,6 +14,8 @@ datasets:
       - 'baseline_prediction'
       - 'baseline_prediction_T1_5'
       - 'baseline_prediction_T3'
+      - 'ensemble_T1_5'
+      - 'ensemble_T3'
       - 'TTA_5'
       - 'TTA_5_T1_5'
       - 'TTA_5_T3'

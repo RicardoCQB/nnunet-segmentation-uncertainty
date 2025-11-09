@@ -1,7 +1,7 @@
 global:
   # Set the output folder to your new desired location
   prediction_folder_base: '/home/aiart/uncertainty-data/predictions_test_set'
-  gpu_id: 1
+  gpu_id: 0
 
 # This definition remains the same. The 'checkMMens' key will be matched
 # to the experiment names below.
@@ -16,41 +16,41 @@ checkpoint_ensemble_definitions:
       - "checkpoint_cycle2_ep1199.pth"
 
 datasets:
-  Dataset005_with_test_set:
-    # Path to the *trained CE model* for Dataset 5
-    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset005_with_test_set/nnUNetTrainerMultiModalCycLR__nnUNetPlans__3d_fullres'
-    # Path to the *official test set images*
-    test_folder: '/home/aiart/uncertainty-data/test_set/Dataset005/imagesTs'
-    # Path to the *official test set labels*
-    gt_folder: '/home/aiart/uncertainty-data/test_set/Dataset005/imagesTs/labelsTs'
-    experiments:
-      - 'TTA_5_checkMMens'
-      - 'TTA_5_checkMMens_T1_5'
-      - 'TTA_5_checkMMens_T3'
-
-  Dataset006_with_test_set:
-    # Path to the *trained CE model* for Dataset 6
-    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset006_with_test_set/nnUNetTrainerMultiModalCycLR__nnUNetPlans__3d_fullres'
-    # Path to the *official test set images*
-    test_folder: '/home/aiart/uncertainty-data/test_set/Dataset006/imagesTs'
-    # Path to the *official test set labels*
-    gt_folder: '/home/aiart/uncertainty-data/test_set/Dataset006/imagesTs/labelsTs'
-    experiments:
-      - 'TTA_5_checkMMens'
-      - 'TTA_5_checkMMens_T1_5'
-      - 'TTA_5_checkMMens_T3'
-
-  Dataset007_with_test_set:
-    # Path to the *trained CE model* for Dataset 7
-    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset007_with_test_set/nnUNetTrainerMultiModalCycLR__nnUNetPlans__3d_fullres'
-    # Path to the *official test set images*
-    test_folder: '/home/aiart/uncertainty-data/test_set/Dataset007/imagesTs'
-    # Path to the *official test set labels*
-    gt_folder: '/home/aiart/uncertainty-data/test_set/Dataset007/imagesTs/labelsTs'
-    experiments:
-      - 'TTA_5_checkMMens'
-      - 'TTA_5_checkMMens_T1_5'
-      - 'TTA_5_checkMMens_T3'
+#  Dataset005_with_test_set:
+#    # Path to the *trained CE model* for Dataset 5
+#    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset005_with_test_set/nnUNetTrainerMultiModalCycLR__nnUNetPlans__3d_fullres'
+#    # Path to the *official test set images*
+#    test_folder: '/home/aiart/uncertainty-data/test_set/Dataset005/imagesTs'
+#    # Path to the *official test set labels*
+#    gt_folder: '/home/aiart/uncertainty-data/test_set/Dataset005/imagesTs/labelsTs'
+#    experiments:
+#      - 'TTA_5_checkMMens'
+#      - 'TTA_5_checkMMens_T1_5'
+#      - 'TTA_5_checkMMens_T3'
+#
+#  Dataset006_with_test_set:
+#    # Path to the *trained CE model* for Dataset 6
+#    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset006_with_test_set/nnUNetTrainerMultiModalCycLR__nnUNetPlans__3d_fullres'
+#    # Path to the *official test set images*
+#    test_folder: '/home/aiart/uncertainty-data/test_set/Dataset006/imagesTs'
+#    # Path to the *official test set labels*
+#    gt_folder: '/home/aiart/uncertainty-data/test_set/Dataset006/imagesTs/labelsTs'
+#    experiments:
+#      - 'TTA_5_checkMMens'
+#      - 'TTA_5_checkMMens_T1_5'
+#      - 'TTA_5_checkMMens_T3'
+#
+#  Dataset007_with_test_set:
+#    # Path to the *trained CE model* for Dataset 7
+#    model_path: '/home/aiart/uncertainty-data/nnUNet_results/Dataset007_with_test_set/nnUNetTrainerMultiModalCycLR__nnUNetPlans__3d_fullres'
+#    # Path to the *official test set images*
+#    test_folder: '/home/aiart/uncertainty-data/test_set/Dataset007/imagesTs'
+#    # Path to the *official test set labels*
+#    gt_folder: '/home/aiart/uncertainty-data/test_set/Dataset007/imagesTs/labelsTs'
+#    experiments:
+#      - 'TTA_5_checkMMens'
+#      - 'TTA_5_checkMMens_T1_5'
+#      - 'TTA_5_checkMMens_T3'
 
   Dataset008_with_test_set:
     # Path to the *trained CE model* for Dataset 8

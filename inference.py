@@ -1,6 +1,6 @@
 # inference.py
-# This script now uses the nnUNetPredictor API (predict_single_npy_array)
-# This avoids multiprocessing pool issues with 'properties' dictionaries.
+# This script uses predict_from_files and then combines
+# the resulting .npz (probabilities) and .nii.gz (affine/header).
 
 import os
 from pathlib import Path
@@ -8,9 +8,20 @@ from typing import List, Union, Tuple, Optional
 import torch
 import numpy as np
 import nibabel as nib
-from predict_from_raw_data import nnUNetPredictor
+import shutil
 
-# Global cache to store initialized predictors
+# Import the nnUNetPredictor class
+try:
+    from nnunetv2.inference.predict_from_raw_data import nnUNetPredictor
+except ImportError:
+    try:
+        from predict_from_raw_data import nnUNetPredictor
+
+        print("\n[Warning] Imported nnUNetPredictor from local directory.\n")
+    except ImportError:
+        print("\n--- FATAL ERROR: Cannot find nnUNetPredictor ---")
+        raise
+
 global_predictor_cache = {}
 
 
@@ -25,7 +36,6 @@ def get_predictor(
     """
     Initializes and caches nnUNetPredictor objects.
     """
-
     if ce_checkpoint_list:
         cache_key = (model_path, f"fold_{ce_fold}", tuple(ce_checkpoint_list), str(device))
     else:
@@ -43,25 +53,17 @@ def get_predictor(
             verbose_preprocessing=False,
             allow_tqdm=False
         )
-
         if ce_checkpoint_list:
             print(f"Initializing Checkpoint Ensemble predictor for: {model_path}")
             predictor.initialize_for_checkpoint_ensemble(
-                model_path,
-                ce_fold,
-                ce_checkpoint_list
+                model_path, ce_fold, ce_checkpoint_list
             )
         else:
             print(f"Initializing Deep Ensemble/Baseline predictor for: {model_path}")
-            folds_to_use = tuple(range(5)) if ensemble else (0,)
             predictor.initialize_from_trained_model_folder(
-                model_path,
-                folds_to_use,
-                de_checkpoint_name
+                model_path, folds_to_use, de_checkpoint_name
             )
-
         global_predictor_cache[cache_key] = predictor
-
     return global_predictor_cache[cache_key]
 
 
@@ -69,21 +71,19 @@ def run_nnunet_inference(
         input_paths: List[Path],
         output_dir: Path,
         config: dict,
-        # --- ADDED: Pass affine/header directly ---
-        affine: np.ndarray,
-        header
-        # --- END ADDED ---
+        # We no longer need affine/header args
 ) -> List[Path]:
     """
-    A unified function to run nnU-Net prediction using the Python API.
-    'config' dict contains all necessary parameters.
+    Runs nnU-Net prediction using the predict_from_files API.
+    This saves a binary .nii.gz and a probabilistic .npz file.
+    This function then combines them and overwrites the .nii.gz
+    with the probabilistic data.
     """
 
     # 1. Pop all relevant keys from the config dict
     model_path = config.pop('model_path')
     gpu_id = config.pop('gpu_id')
     tta_level = config.pop('T', 1.0)
-
     ce_checkpoint_list = config.pop('ce_checkpoint_list', None)
     ce_fold = config.pop('ce_fold', None)
     ensemble = config.pop('ensemble', False)
@@ -106,59 +106,79 @@ def run_nnunet_inference(
         )
     except Exception as e:
         print(f"--- ERROR initializing predictor on GPU {gpu_id} ---")
-        print(f"Config (pruned): {config}")
         print(f"Error: {e}")
         print("--------------------------------------------------")
         raise e
 
-    # 4. Set custom parameters (Temperature, Save Logits)
+    # 4. Set custom parameters
     predictor.temperature = tta_level
-    predictor.save_logits = save_logits  # Note: predict_single_npy_array may not support this
+    predictor.save_logits = save_logits
 
-    # 5. Load image data and create properties
-    input_image_data = nib.load(input_paths[0]).get_fdata().astype(np.float32)
-    # nnU-Net requires (channels, x, y, z)
-    if input_image_data.ndim == 3:
-        input_image_data = input_image_data[None, ...]  # Add channel dimension
+    # 5. Format inputs/outputs for the API
+    list_of_lists = [[str(p) for p in input_paths]]
 
-    # Get spacing from header
-    spacing = header.get_zooms()[:3]
+    filename = input_paths[0].name
+    if filename.endswith(".nii.gz"):
+        prefix = filename[:-len(".nii.gz")]
+    else:
+        prefix = filename
+    if prefix.endswith("_0000"): prefix = prefix[:-len("_0000")]
 
-    # Create the properties dict nnU-Net expects
-    properties = {
-        'spacing': spacing,
-        # We pass affine/header here for saving, not for preprocessing
-        'nibabel_affine': affine,
-        'nibabel_header': header
-    }
+    output_filename_truncated = [str(output_dir / prefix)]
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    # 6. Run prediction (in-process, no multiprocessing pool)
-    print(f"Running prediction for {input_paths[0].name} on GPU {gpu_id} (T={tta_level})...")
-
-    # This method returns the segmentation/probabilities directly
-    segmentation, probabilities = predictor.predict_single_npy_array(
-        input_image=input_image_data,
-        image_properties=properties,
-        segmentation_previous_stage=None,
-        output_file_truncated=None,  # We don't want it to save
-        save_or_return_probabilities=True  # Request probabilities
+    # 6. Run prediction (this saves binary .nii.gz and prob .npz)
+    print(f"Running prediction for {prefix} on GPU {gpu_id} (T={tta_level})...")
+    predictor.predict_from_files(
+        list_of_lists_or_source_folder=list_of_lists,
+        output_folder_or_list_of_truncated_output_files=output_filename_truncated,
+        save_probabilities=True,  # MUST be True to save the .npz
+        overwrite=True,
+        num_processes_preprocessing=2,
+        num_processes_segmentation_export=2,
+        folder_with_segs_from_prev_stage=None,
+        num_parts=1,
+        part_id=0
     )
 
-    # `probabilities` is our float32 (channels, x, y, z) array. We want channel 1.
-    if probabilities.ndim == 4:
-        foreground_probabilities = probabilities[1].astype(np.float32)
-    else:
-        # Fallback if it only returns one channel (less likely)
-        foreground_probabilities = probabilities.astype(np.float32)
+    # 7. --- FIX: Combine .npz and .nii.gz ---
+    output_nii_path = Path(output_filename_truncated[0] + ".nii.gz")
+    output_npz_path = Path(output_filename_truncated[0] + ".npz")
 
-    # 7. Save the probabilistic mask
-    output_dir.mkdir(parents=True, exist_ok=True)
-    prefix = input_paths[0].name.replace("_0000.nii.gz", "").replace(".nii.gz", "")
-    output_filepath = output_dir / f"{prefix}.nii.gz"
+    if not output_nii_path.exists() or not output_npz_path.exists():
+        print(f"[Error] Prediction finished but .nii.gz or .npz file is missing.")
+        print(f"Looked for: {output_nii_path}")
+        print(f"Looked for: {output_npz_path}")
+        return []
 
-    prob_img = nib.Nifti1Image(foreground_probabilities, affine, header)
-    nib.save(prob_img, output_filepath)
+    try:
+        # Load the affine/header from the binary .nii.gz
+        nii_ref = nib.load(output_nii_path)
+        affine = nii_ref.affine
+        header = nii_ref.header
 
-    print(f"  -> Probabilistic mask saved to: {output_filepath}")
+        # Load the probabilities from the .npz
+        npz_data = np.load(output_npz_path)
+        if 'softmax_pred' in npz_data:
+            prob_data = npz_data['softmax_pred'][1].astype(np.float32)
+        elif 'probabilities' in npz_data:
+            prob_data = npz_data['probabilities'][1].astype(np.float32)
+        else:
+            raise KeyError("Cannot find 'softmax_pred' or 'probabilities' in .npz file.")
 
-    return [output_filepath]
+        # Create new NIfTI object with prob data + original affine/header
+        prob_img = nib.Nifti1Image(prob_data, affine, header)
+
+        # Overwrite the binary .nii.gz file with the probabilistic one
+        nib.save(prob_img, output_nii_path)
+        print(f"  -> Probabilistic mask saved to: {output_nii_path.name}")
+
+        # Delete the .npz file to save space
+        os.remove(output_npz_path)
+
+        return [output_nii_path]  # Return the path to the probabilistic .nii.gz
+
+    except Exception as e:
+        print(f"--- ERROR during .npz/.nii.gz combination ---")
+        print(f"Error: {e}")
+        return []

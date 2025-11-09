@@ -33,83 +33,6 @@ import scipy.ndimage
 import nibabel as nib # Make sure nibabel is imported
 import numpy as np  # Make sure numpy is imported
 
-
-def export_probabilities_from_logits(predicted_logits: torch.Tensor,
-                                     properties: dict,
-                                     configuration_manager: ConfigurationManager,
-                                     plans_manager: PlansManager,
-                                     dataset_json: dict,
-                                     output_filename_truncated: str,
-                                     save_probabilities: bool = False):
-    """
-    Saves probabilities, getting affine/header from the original input file path
-    stored in properties['list_of_image_files'].
-    """
-    try:
-        # 1. Get probabilities and resample
-        probabilities = torch.softmax(predicted_logits, dim=0).cpu()
-        if probabilities.shape[0] < 2:
-            raise RuntimeError(f"Expected at least 2 channels, got {probabilities.shape[0]}")
-
-        foreground_probabilities = probabilities[1].numpy().astype(np.float32)
-
-        current_shape = np.array(foreground_probabilities.shape)
-        target_shape = np.array(properties['shape_before_cropping'])
-
-        resampled_foreground_prob = foreground_probabilities
-        if not np.all(current_shape == target_shape):
-            zoom_factors = target_shape / current_shape
-            resampled_foreground_prob = scipy.ndimage.zoom(foreground_probabilities, zoom_factors, order=3,
-                                                           mode='nearest')
-
-        # --- NEW FIX ---
-        # 2. Get original input file path from properties
-        # 'list_of_image_files' should be a list of file paths for each channel
-        if 'list_of_image_files' not in properties or not properties['list_of_image_files']:
-            print("\n[DEBUG] --- KEY ERROR ---")
-            print("Could not find 'list_of_image_files' in properties dict.")
-            print(f"All available keys are: {list(properties.keys())}")
-            print("-----------------------\n")
-            raise KeyError("Could not find 'list_of_image_files' in properties dict.")
-
-        # We use the path of the first channel (index 0) to get metadata
-        original_image_path = properties['list_of_image_files'][0]
-
-        # Load the *original* image (or reference) just to get its metadata
-        original_nii = nib.load(original_image_path)
-        original_affine = original_nii.affine
-        original_header = original_nii.header
-        # --- END NEW FIX ---
-
-        # 3. Save as .nii.gz using the retrieved metadata
-        output_filename = output_filename_truncated + '.nii.gz'
-        nib.save(
-            nib.Nifti1Image(resampled_foreground_prob, original_affine, original_header),
-            output_filename
-        )
-
-        if save_probabilities:
-            np.savez_compressed(
-                output_filename_truncated + '.npz',
-                softmax_pred=probabilities.numpy().astype(np.float32)
-            )
-
-    except KeyError as e:
-        print(f"\n[DEBUG] --- KEY ERROR ---")
-        print(f"Failed to find key: {e}")
-        print(f"All keys in properties were: {list(properties.keys())}")
-        if 'sitk_stuff' in properties:
-            print(f"Keys in properties['sitk_stuff']: {list(properties['sitk_stuff'].keys())}")
-        print(f"-----------------------\n")
-        raise e
-    except Exception as e:
-        print(f"\n[DEBUG] --- UNEXPECTED ERROR in export ---")
-        print(f"Error: {e}")
-        print(f"All keys in properties were: {list(properties.keys())}")
-        print(f"-----------------------\n")
-        raise e
-
-
 class nnUNetPredictor(object):
     def __init__(self,
                  tile_step_size: float = 0.5,
@@ -590,7 +513,7 @@ class nnUNetPredictor(object):
                     print('sending off prediction to background worker for resampling and export')
                     r.append(
                         export_pool.starmap_async(
-                            export_probabilities_from_logits,
+                            export_prediction_from_logits,
                             ((prediction, properties, self.configuration_manager, self.plans_manager,
                               self.dataset_json, ofile, save_probabilities),)
                         )

@@ -256,13 +256,20 @@ def main():
     print(f"ROI Type: {args.roi_type}")
     if args.exclude_tn: print("Excluding True Negatives (TNs) from analysis.")
 
-    # This list will hold *all* data for the *final* plot
-    all_experiments_data_list = []
+    # This list will hold paths to *all* data CSVs (new and old)
+    all_experiment_data_paths = []
 
     for exp_dir in tqdm(experiment_dirs, desc="Experiments"):
         exp_name = exp_dir.name
         # Path for this experiment's intermediate data
         exp_data_path = output_data_dir / f"data_{exp_name}.csv"
+
+        # --- THIS IS THE RESUME LOGIC ---
+        if exp_data_path.exists():
+            print(f"\n  [Resume] Found existing data for {exp_name}. Skipping processing.")
+            all_experiment_data_paths.append(exp_data_path)
+            continue  # Skip to the next experiment
+        # --- END RESUME LOGIC ---
 
         # This list holds data for *only* the current experiment
         current_experiment_data_list = []
@@ -312,32 +319,74 @@ def main():
         try:
             df_exp.to_csv(exp_data_path, index=False)
             print(f"\n  -> Saved data for {exp_name} to {exp_data_path.name}")
+            all_experiment_data_paths.append(exp_data_path)  # Add new path to list
         except Exception as e:
             print(f"\n  [Error] Failed to save data for {exp_name}: {e}")
 
         # 3. Plot Individual Experiment
         plot_single_experiment(df_exp, exp_name, output_plot_dir, args)
 
-        # 4. Add this experiment's data to the master list for the final plot
-        all_experiments_data_list.append(df_exp)
-
-        # 5. Free memory
+        # 4. Free memory
         del df_exp, current_experiment_data_list
         gc.collect()
 
     # --- After all experiments are done ---
-    if not all_experiments_data_list:
-        print("❌ Error: No valid data was collected from any experiment. Cannot generate combined plot.")
+    if not all_experiment_data_paths:
+        print("❌ Error: No valid data CSVs found or created. Cannot generate combined plot.")
         return
 
-    print("\nAll experiments processed. Creating combined plot...")
+    print(f"\nAll experiments processed. Loading {len(all_experiment_data_paths)} data files for combined plot...")
 
-    # Concatenate all data from the list (which contains one DataFrame per experiment)
-    df_long_combined = pd.concat(all_experiments_data_list, ignore_index=True)
+    # --- *** NEW MEMORY-EFFICIENT LOADING & SAMPLING *** ---
+
+    # Define a total maximum number of points for the final plot
+    # Let's keep it at 20 million total.
+    TOTAL_MAX_PLOT_POINTS = 20_000_000
+
+    # Calculate a *per-experiment* sample size.
+    # If 15 experiments, this is ~1.33M points per experiment.
+    # This ensures all experiments are represented, even if some are small.
+    points_per_experiment = int(np.ceil(TOTAL_MAX_PLOT_POINTS / len(all_experiment_data_paths)))
+    print(f"Sampling up to {points_per_experiment} rows from each of the {len(all_experiment_data_paths)} CSVs...")
+
+    sampled_data_list = []
+    for csv_path in tqdm(all_experiment_data_paths, desc="Loading and Sampling CSVs"):
+        try:
+            # Load one CSV at a time
+            df_exp = pd.read_csv(csv_path)
+
+            # If it's larger than our per-experiment quota, sample it
+            if len(df_exp) > points_per_experiment:
+                df_sampled = df_exp.sample(n=points_per_experiment, random_state=42)
+                sampled_data_list.append(df_sampled)
+            else:
+                # It's small enough, just append the whole thing
+                sampled_data_list.append(df_exp)
+
+            # Immediately delete the large dataframe from memory
+            del df_exp
+            gc.collect()
+
+        except Exception as e:
+            print(f"  [Warning] Failed to read or sample {csv_path.name}: {e}")
+
+    if not sampled_data_list:
+        print("❌ Error: Failed to load any experiment data. Cannot generate combined plot.")
+        return
+
+    print("Concatenating sampled data...")
+    # Concatenate the list of *small, sampled* DataFrames
+    df_long_combined = pd.concat(sampled_data_list, ignore_index=True)
+
+    print(f"Total points for plotting: {len(df_long_combined)}")
+    # --- *** END OF NEW LOADING/SAMPLING LOGIC *** ---
 
     # Generate the final combined plot
     combined_plot_path = Path(args.output_dir) / "plot_combined_entropy_distribution.png"
     plot_combined_experiments(df_long_combined, combined_plot_path, args)
+
+    del df_long_combined, sampled_data_list  # Final cleanup
+    gc.collect()
 
     print("\n🏁 Script finished.")
 
