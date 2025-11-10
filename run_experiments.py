@@ -1,5 +1,6 @@
 import os
 import yaml
+import copy
 from pathlib import Path
 import nibabel as nib
 from utils import augment_img, deaugment_mask, save_nii_volumes, parse_experiment_name
@@ -80,9 +81,9 @@ def run_single_case(case_path: Path, gt_path: Path, output_dir: Path, config: di
                 aug_pred_path = run_nnunet_inference(
                     input_paths=[tmp_aug_path],
                     output_dir=tta_output_dir,
-                    config=tta_config,
-                    affine=aug_img.affine,
-                    header=aug_img.header
+                    config=tta_config#,
+                    #affine=aug_img.affine,
+                    #header=aug_img.header
                 )[0]
 
                 # --- MODIFIED TTA LOADING ---

@@ -79,6 +79,11 @@ def run_nnunet_inference(
     de_checkpoint_name = config.pop('de_checkpoint', 'checkpoint_final.pth')
     save_logits = config.pop('save_logits', False)
 
+    # 1b. Load the ORIGINAL input image to preserve its affine/header
+    original_input_img = nib.load(input_paths[0])
+    original_affine = original_input_img.affine
+    original_header = original_input_img.header
+
     # 2. Set up device and environment
     os.environ['CUDA_VISIBLE_DEVICES'] = str(gpu_id)
     device = torch.device('cuda')
@@ -141,10 +146,10 @@ def run_nnunet_inference(
         return []
 
     try:
-        # Load the affine/header from the binary .nii.gz
-        nii_ref = nib.load(output_nii_path)
-        affine = nii_ref.affine
-        header = nii_ref.header
+        # CRITICAL FIX: Use the affine/header from the ORIGINAL INPUT image
+        # NOT from nnUNet's output (which has been resampled/preprocessed)
+        affine = original_affine
+        header = original_header
 
         # Load the probabilities from the .npz
         npz_data = np.load(output_npz_path)
@@ -155,7 +160,19 @@ def run_nnunet_inference(
         else:
             raise KeyError("Cannot find 'softmax_pred' or 'probabilities' in .npz file.")
 
-        # Create new NIfTI object with prob data + original affine/header
+        # CRITICAL: Transpose the probability to match NIfTI orientation
+        # nnUNet outputs in (C, H, W, D) format, but NIfTI expects (D, W, H)
+        prob_data = np.transpose(prob_data, (2, 1, 0))
+
+        # Verify shape matches the original input
+        original_shape = original_input_img.get_fdata().shape
+        if prob_data.shape != original_shape:
+            print(f"[Warning] Shape mismatch after transpose:")
+            print(f"  Probability shape: {prob_data.shape}")
+            print(f"  Original image shape: {original_shape}")
+            print(f"  This may cause spatial misalignment!")
+
+        # Create new NIfTI object with prob data + ORIGINAL affine/header
         prob_img = nib.Nifti1Image(prob_data, affine, header)
 
         # Overwrite the binary .nii.gz file with the probabilistic one
