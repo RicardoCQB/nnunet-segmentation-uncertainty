@@ -212,6 +212,148 @@ def plot_combined_experiments(df_long: pd.DataFrame, output_path: Path, args: ar
     plt.close()
 
 
+def calculate_experiment_statistics(csv_path: Path) -> pd.DataFrame:
+    """Calculate summary statistics (quartiles, mean, std) for each category in an experiment."""
+    df = pd.read_csv(csv_path)
+    exp_name = df['experiment'].iloc[0]
+
+    stats_list = []
+    for category in df['Category'].unique():
+        cat_data = df[df['Category'] == category]['Entropy']
+
+        stats = {
+            'experiment': exp_name,
+            'Category': category,
+            'mean': cat_data.mean(),
+            'std': cat_data.std(),
+            'q25': cat_data.quantile(0.25),
+            'median': cat_data.quantile(0.50),
+            'q75': cat_data.quantile(0.75),
+            'min': cat_data.min(),
+            'max': cat_data.max(),
+            'count': len(cat_data)
+        }
+        stats_list.append(stats)
+
+    return pd.DataFrame(stats_list)
+
+
+def plot_summary_boxplot(summary_stats: pd.DataFrame, output_path: Path, args: argparse.Namespace):
+    """Create a boxplot from summary statistics (quartiles, mean, std)."""
+    if summary_stats.empty:
+        print("❌ Error: No summary statistics to plot.")
+        return
+
+    print("\nGenerating summary boxplot from statistics...")
+
+    # Map experiment names to display names
+    summary_stats['Experiment'] = summary_stats['experiment'].map(get_display_name)
+
+    # Set the order of experiments based on command-line input
+    if args.experiments:
+        # Use the order specified in command line
+        experiment_order = [get_display_name(exp) for exp in args.experiments
+                           if exp in summary_stats['experiment'].values]
+    else:
+        # Use natural order if no specific experiments were requested
+        experiment_order = summary_stats['Experiment'].unique()
+
+    # Convert to categorical with specified order
+    summary_stats['Experiment'] = pd.Categorical(
+        summary_stats['Experiment'],
+        categories=experiment_order,
+        ordered=True
+    )
+
+    # Get unique experiments and categories (now in correct order)
+    experiments = experiment_order
+    categories = summary_stats['Category'].unique()
+
+    # Set up colors
+    if args.exclude_tn:
+        palette_map = {'FP': 'red', 'FN': 'orange', 'TP': 'green'}
+        colors = {c: palette_map.get(c, 'gray') for c in categories}
+    else:
+        default_colors = sns.color_palette("Set2", len(categories))
+        colors = {c: default_colors[i] for i, c in enumerate(categories)}
+
+    # Create figure
+    plot_height = max(12, len(experiments) * 1.5)
+    fig, ax = plt.subplots(figsize=(16, plot_height))
+
+    # Position parameters
+    y_positions = np.arange(len(experiments))
+    category_offset = 0.2
+    box_width = 0.15
+
+    # Plot each category
+    for cat_idx, category in enumerate(categories):
+        cat_data = summary_stats[summary_stats['Category'] == category]
+
+        for exp_idx, experiment in enumerate(experiments):
+            exp_cat_data = cat_data[cat_data['Experiment'] == experiment]
+
+            if exp_cat_data.empty:
+                continue
+
+            row = exp_cat_data.iloc[0]
+            y_pos = y_positions[exp_idx] + (cat_idx - len(categories) / 2 + 0.5) * category_offset
+
+            # Create box using quartiles
+            box_data = {
+                'whislo': row['min'],
+                'q1': row['q25'],
+                'med': row['median'],
+                'q3': row['q75'],
+                'whishi': row['max'],
+                'mean': row['mean']
+            }
+
+            # Draw box
+            ax.boxplot(
+                [[box_data['whislo'], box_data['q1'], box_data['med'], box_data['q3'], box_data['whishi']]],
+                positions=[y_pos],
+                widths=box_width,
+                vert=False,
+                patch_artist=True,
+                showmeans=True,
+                meanprops={"marker": "D", "markerfacecolor": "white",
+                           "markeredgecolor": "black", "markersize": 6},
+                boxprops={"facecolor": colors[category], "alpha": 0.6},
+                medianprops={"color": "black", "linewidth": 2},
+                whiskerprops={"color": colors[category]},
+                capprops={"color": colors[category]}
+            )
+
+    # Formatting
+    ax.set_yticks(y_positions)
+    ax.set_yticklabels(experiments)
+    ax.set_xlabel("Uncertainty (Entropy)", fontsize=14)
+    ax.set_ylabel("Experiment", fontsize=14)
+    ax.set_xlim(-0.05, 1.05)
+    ax.grid(True, which='both', linestyle='--', linewidth=0.5, axis='x')
+
+    # Create legend
+    legend_elements = [plt.Rectangle((0, 0), 1, 1, fc=colors[cat], alpha=0.6, label=cat)
+                       for cat in categories]
+    ax.legend(handles=legend_elements, loc='best', title="Voxel Category")
+
+    # Title
+    title_roi = "Whole Image" if args.roi_type == 'whole_image' else "Dynamic ROI (15mm)"
+    title_tn = "(Excluding TNs)" if args.exclude_tn else "(Including TNs)"
+    plt.title(f"Summary Entropy Distribution by Voxel Category\n{title_roi} {title_tn}",
+              fontsize=18, pad=20)
+
+    plt.tight_layout()
+
+    try:
+        plt.savefig(output_path, dpi=300, bbox_inches='tight')
+        print(f"\n✅ Summary plot saved to {output_path}")
+    except Exception as e:
+        print(f"\n❌ Error saving summary plot: {e}")
+    plt.close()
+
+
 # --- MODIFIED: Main function ---
 def main():
     parser = argparse.ArgumentParser(
@@ -234,10 +376,15 @@ def main():
         "--exclude_tn", action='store_true',
         help="Set this flag to exclude True Negatives (TNs) from the analysis (faster)."
     )
+    parser.add_argument(
+        "-e", "--experiments", type=str, nargs='+', default=None,
+        help="List of experiment names to process and include in plots. "
+             "Example: -e baseline_prediction TTA_5 ensemble. "
+             "If not specified, all experiments will be processed."
+    )
     args = parser.parse_args()
 
     root_dir = Path(args.input_dir)
-    # Create separate directories for data and plots
     output_plot_dir = Path(args.output_dir) / "individual_plots"
     output_data_dir = Path(args.output_dir) / "intermediate_data"
     output_plot_dir.mkdir(parents=True, exist_ok=True)
@@ -247,41 +394,69 @@ def main():
         print(f"❌ Error: Input directory not found at {root_dir}")
         return
 
-    experiment_dirs = [d for d in sorted(root_dir.iterdir()) if d.is_dir() and not d.name.startswith('.')]
+    # Get all experiment directories
+    all_experiment_dirs = [d for d in sorted(root_dir.iterdir()) if d.is_dir() and not d.name.startswith('.')]
+
+    # Filter experiments based on --experiments argument
+    if args.experiments:
+        print(f"Filtering to specified experiments: {args.experiments}")
+        experiment_dirs = [d for d in all_experiment_dirs if d.name in args.experiments]
+
+        # Warn about missing experiments
+        found_names = {d.name for d in experiment_dirs}
+        missing = [name for name in args.experiments if name not in found_names]
+        if missing:
+            print(f"⚠️  Warning: Some specified experiments not found: {missing}")
+
+        if not experiment_dirs:
+            print(f"❌ Error: None of the specified experiments found in {root_dir}")
+            return
+    else:
+        experiment_dirs = all_experiment_dirs
+        print(f"Processing all {len(experiment_dirs)} experiments found")
+
     if not experiment_dirs:
         print(f"❌ Error: No experiment subdirectories found in {root_dir}")
         return
 
     print(f"Found {len(experiment_dirs)} experiments. Starting entropy distribution analysis...")
     print(f"ROI Type: {args.roi_type}")
-    if args.exclude_tn: print("Excluding True Negatives (TNs) from analysis.")
+    if args.exclude_tn:
+        print("Excluding True Negatives (TNs) from analysis.")
 
-    # This list will hold paths to *all* data CSVs (new and old)
     all_experiment_data_paths = []
 
     for exp_dir in tqdm(experiment_dirs, desc="Experiments"):
         exp_name = exp_dir.name
-        # Path for this experiment's intermediate data
         exp_data_path = output_data_dir / f"data_{exp_name}.csv"
 
-        # --- THIS IS THE RESUME LOGIC ---
         if exp_data_path.exists():
             print(f"\n  [Resume] Found existing data for {exp_name}. Skipping processing.")
             all_experiment_data_paths.append(exp_data_path)
-            continue  # Skip to the next experiment
-        # --- END RESUME LOGIC ---
 
-        # This list holds data for *only* the current experiment
+            # Generate individual plot from existing CSV
+            # try:
+            #     df_exp = pd.read_csv(exp_data_path)
+            #     plot_single_experiment(df_exp, exp_name, output_plot_dir, args)
+            #     del df_exp
+            #     gc.collect()
+            # except Exception as e:
+            #     print(f"  [Error] Failed to generate plot from existing data for {exp_name}: {e}")
+            #
+            continue
+
         current_experiment_data_list = []
 
         patient_folders = [d for d in exp_dir.glob("AUTOMI_*") if d.is_dir()]
-        if not patient_folders: continue
+        if not patient_folders:
+            continue
 
         for case_dir in tqdm(patient_folders, desc=f"Cases in {exp_name}", leave=False):
             try:
                 pred_path = case_dir / "results_folder" / "mask_img.nii.gz"
                 gt_path = case_dir / "results_folder" / "gt_img.nii.gz"
-                if not pred_path.exists() or not gt_path.exists(): continue
+                if not pred_path.exists() or not gt_path.exists():
+                    continue
 
                 pred_prob, gt_binary, voxel_sizes = load_and_align_with_spacing(pred_path, gt_path)
 
@@ -291,7 +466,6 @@ def main():
                     exclude_tn=args.exclude_tn
                 )
 
-                # Append dicts to the *current experiment's* list
                 for category, entropies in category_entropies.items():
                     if entropies.size > 0:
                         for entropy_val in entropies:
@@ -307,86 +481,53 @@ def main():
             except Exception as e:
                 print(f"  [ERROR] Failed to process {case_dir.name} in {exp_name}: {e}")
 
-        # --- After processing all patients for one experiment ---
         if not current_experiment_data_list:
             print(f"  [Warning] No data collected for {exp_name}. Skipping.")
             continue
 
-        # 1. Create DataFrame for this experiment
         df_exp = pd.DataFrame(current_experiment_data_list)
 
-        # 2. Save Progress (Data)
         try:
             df_exp.to_csv(exp_data_path, index=False)
             print(f"\n  -> Saved data for {exp_name} to {exp_data_path.name}")
-            all_experiment_data_paths.append(exp_data_path)  # Add new path to list
+            all_experiment_data_paths.append(exp_data_path)
         except Exception as e:
             print(f"\n  [Error] Failed to save data for {exp_name}: {e}")
 
-        # 3. Plot Individual Experiment
         plot_single_experiment(df_exp, exp_name, output_plot_dir, args)
 
-        # 4. Free memory
         del df_exp, current_experiment_data_list
         gc.collect()
 
-    # --- After all experiments are done ---
     if not all_experiment_data_paths:
         print("❌ Error: No valid data CSVs found or created. Cannot generate combined plot.")
         return
 
-    print(f"\nAll experiments processed. Loading {len(all_experiment_data_paths)} data files for combined plot...")
+    # Replace the section after "All experiments processed..." with:
+    print(f"\nCalculating summary statistics from {len(all_experiment_data_paths)} experiments...")
 
-    # --- *** NEW MEMORY-EFFICIENT LOADING & SAMPLING *** ---
-
-    # Define a total maximum number of points for the final plot
-    # Let's keep it at 20 million total.
-    TOTAL_MAX_PLOT_POINTS = 20_000_000
-
-    # Calculate a *per-experiment* sample size.
-    # If 15 experiments, this is ~1.33M points per experiment.
-    # This ensures all experiments are represented, even if some are small.
-    points_per_experiment = int(np.ceil(TOTAL_MAX_PLOT_POINTS / len(all_experiment_data_paths)))
-    print(f"Sampling up to {points_per_experiment} rows from each of the {len(all_experiment_data_paths)} CSVs...")
-
-    sampled_data_list = []
-    for csv_path in tqdm(all_experiment_data_paths, desc="Loading and Sampling CSVs"):
+    summary_stats_list = []
+    for csv_path in tqdm(all_experiment_data_paths, desc="Calculating Statistics"):
         try:
-            # Load one CSV at a time
-            df_exp = pd.read_csv(csv_path)
-
-            # If it's larger than our per-experiment quota, sample it
-            if len(df_exp) > points_per_experiment:
-                df_sampled = df_exp.sample(n=points_per_experiment, random_state=42)
-                sampled_data_list.append(df_sampled)
-            else:
-                # It's small enough, just append the whole thing
-                sampled_data_list.append(df_exp)
-
-            # Immediately delete the large dataframe from memory
-            del df_exp
-            gc.collect()
-
+            stats_df = calculate_experiment_statistics(csv_path)
+            summary_stats_list.append(stats_df)
         except Exception as e:
-            print(f"  [Warning] Failed to read or sample {csv_path.name}: {e}")
+            print(f"  [Warning] Failed to calculate statistics for {csv_path.name}: {e}")
 
-    if not sampled_data_list:
-        print("❌ Error: Failed to load any experiment data. Cannot generate combined plot.")
+    if not summary_stats_list:
+        print("❌ Error: Failed to calculate statistics for any experiment.")
         return
 
-    print("Concatenating sampled data...")
-    # Concatenate the list of *small, sampled* DataFrames
-    df_long_combined = pd.concat(sampled_data_list, ignore_index=True)
+    summary_stats = pd.concat(summary_stats_list, ignore_index=True)
 
-    print(f"Total points for plotting: {len(df_long_combined)}")
-    # --- *** END OF NEW LOADING/SAMPLING LOGIC *** ---
+    # Save summary statistics
+    stats_output_path = Path(args.output_dir) / "summary_statistics.csv"
+    summary_stats.to_csv(stats_output_path, index=False)
+    print(f"✅ Summary statistics saved to {stats_output_path}")
 
-    # Generate the final combined plot
-    combined_plot_path = Path(args.output_dir) / "plot_combined_entropy_distribution.png"
-    plot_combined_experiments(df_long_combined, combined_plot_path, args)
-
-    del df_long_combined, sampled_data_list  # Final cleanup
-    gc.collect()
+    # Create summary boxplot
+    summary_plot_path = Path(args.output_dir) / "plot_summary_entropy_distribution.png"
+    plot_summary_boxplot(summary_stats, summary_plot_path, args)
 
     print("\n🏁 Script finished.")
 

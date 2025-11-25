@@ -45,36 +45,37 @@ def get_display_name(exp_name):
 # --- Plotting Functions ---
 
 def plot_experiment_ueo_vs_volume(df_exp_agg, experiment_name, output_dir):
-    """Plots Mean UEO-Dice +/- Std Dev vs. Actual Uncertain Volume % for one experiment."""
-    df_plot = df_exp_agg.sort_values(by='actual_percent_uncertain_mean')  # Ensure sorted for plotting lines
+    """Plots Mean UEO-Dice with shaded std dev area vs. Actual Uncertain Volume % for one experiment."""
+    df_plot = df_exp_agg.sort_values(by='actual_percent_uncertain_mean')
 
     plt.figure(figsize=(10, 6))
-    plt.errorbar(
-        df_plot['actual_percent_uncertain_mean'],
-        df_plot['ueo_dice_mean'],
-        yerr=df_plot['ueo_dice_std'],
-        fmt='-o',
-        capsize=5,
-        label=get_display_name(experiment_name)
-    )
-    plt.xlabel("Actual Uncertain Volume (%)")
-    plt.ylabel("Mean UEO-Dice")
-    plt.title(f"UEO-Dice vs. Uncertain Volume Percentage\nExperiment: {get_display_name(experiment_name)}")
+
+    x = df_plot['actual_percent_uncertain_mean']
+    y = df_plot['ueo_dice_mean']
+    y_std = df_plot['ueo_dice_std']
+
+    # Plot mean line
+    plt.plot(x, y, '-o', label=get_display_name(experiment_name))
+
+    # Plot shaded area for std dev
+    plt.fill_between(x, y - y_std, y + y_std, alpha=0.2)
+
+    plt.xlabel("Uncertain Volume (% of Total volume)")
+    plt.ylabel("Mean UEO")
+    plt.title(f"{get_display_name(experiment_name)}")
     plt.grid(True, linestyle='--', alpha=0.6)
     plt.ylim(bottom=0)
-    plt.xlim(0, 5)  # Percentages range from 0 to 100
-    # plt.legend()
+    plt.xlim(0, 5)
     plt.tight_layout()
 
     plot_filename = output_dir / f"{experiment_name}_ueo_vs_volume_percent.png"
     plt.savefig(plot_filename, dpi=150)
-    # print(f"  -> Saved UEO plot: {plot_filename.name}") # Verbose
     plt.close()
 
 
 def plot_experiment_coverage_vs_volume(df_exp_agg, experiment_name, output_dir):
-    """Plots Mean Coverage +/- Std Dev vs. Actual Uncertain Volume % for one experiment."""
-    df_plot = df_exp_agg.sort_values(by='actual_percent_uncertain_mean')  # Ensure sorted
+    """Plots Mean Coverage with shaded std dev areas vs. Actual Uncertain Volume % for one experiment."""
+    df_plot = df_exp_agg.sort_values(by='actual_percent_uncertain_mean')
 
     plt.figure(figsize=(12, 7))
     metrics_to_plot = {
@@ -85,42 +86,64 @@ def plot_experiment_coverage_vs_volume(df_exp_agg, experiment_name, output_dir):
     }
     colors = plt.cm.tab10.colors
 
+    x = df_plot['actual_percent_uncertain_mean']
+
     for i, (metric_col, label) in enumerate(metrics_to_plot.items()):
         mean_col = f"{metric_col}_mean"
         std_col = f"{metric_col}_std"
-        if mean_col in df_plot.columns and std_col in df_plot.columns:
-            plt.errorbar(
-                df_plot['actual_percent_uncertain_mean'],
-                df_plot[mean_col],
-                yerr=df_plot[std_col],
-                fmt='-o',
-                capsize=5,
-                label=f"{label} Coverage",
-                color=colors[i % len(colors)]
-            )
 
-    plt.xlabel("Actual Uncertain Volume (%)")
+        if mean_col in df_plot.columns and std_col in df_plot.columns:
+            y = df_plot[mean_col]
+            y_std = df_plot[std_col]
+            color = colors[i % len(colors)]
+
+            # Plot mean line
+            plt.plot(x, y, '-o', label=f"{label} Coverage", color=color)
+
+            # Plot shaded area for std dev
+            plt.fill_between(x, y - y_std, y + y_std, alpha=0.15, color=color)
+
+    plt.xlabel("Uncertain Volume (% of Total volume)")
     plt.ylabel("Mean Coverage Fraction")
-    plt.title(f"Voxel Coverage vs. Uncertain Volume Percentage\nExperiment: {get_display_name(experiment_name)}")
+    plt.title(f"{get_display_name(experiment_name)}")
     plt.grid(True, linestyle='--', alpha=0.6)
-    plt.ylim(-0.05, 1.05)  # Coverage is between 0 and 1
+    plt.ylim(-0.05, 1.05)
     plt.xlim(0, 5)
     plt.legend(loc='best')
     plt.tight_layout()
 
     plot_filename = output_dir / f"{experiment_name}_coverage_vs_volume_percent.png"
     plt.savefig(plot_filename, dpi=150)
-    # print(f"  -> Saved Coverage plot: {plot_filename.name}") # Verbose
     plt.close()
 
 
-def plot_combined_ueo_vs_volume(df_agg_all, output_dir):
+def plot_combined_ueo_vs_volume(df_agg_all, output_dir, experiment_order=None):
     """
-    Plots Mean UEO-Dice vs. Actual Uncertain Volume % for ALL experiments.
+    Plots Mean UEO-Dice vs. Actual Uncertain Volume % for specified experiments.
     Calculates AUC(UEO-Dice, Threshold) for the caption.
+
+    Args:
+        df_agg_all: DataFrame with aggregated data
+        output_dir: Directory to save the plot
+        experiment_order: List of experiment names to plot in the desired order.
+                         If None, plots all experiments found in the data.
     """
     plt.figure(figsize=(12, 8))
-    experiments = df_agg_all['experiment'].unique()
+
+    # Use specified order if provided, otherwise use all experiments
+    if experiment_order is not None:
+        # Filter to only include experiments that exist in the data
+        available_experiments = df_agg_all['experiment'].unique()
+        experiments = [exp for exp in experiment_order if exp in available_experiments]
+        if len(experiments) == 0:
+            print("  [Warning] None of the specified experiments found in data. Using all available.")
+            experiments = available_experiments
+        elif len(experiments) < len(experiment_order):
+            missing = [exp for exp in experiment_order if exp not in available_experiments]
+            print(f"  [Warning] Some specified experiments not found in data: {missing}")
+    else:
+        experiments = df_agg_all['experiment'].unique()
+
     palette = sns.color_palette("tab10", len(experiments))
     markers = ['o', 's', '^', 'D', 'v', '>', '<', 'p', '*', 'h', '+', 'x', '1', '2']
     auc_results = {}
@@ -152,22 +175,12 @@ def plot_combined_ueo_vs_volume(df_agg_all, output_dir):
         else:
             auc_results[exp_name] = np.nan
 
-    plt.xlabel("Actual Uncertain Volume (%)")
-    plt.ylabel("Mean UEO-Dice")
-    plt.title("Comparison: Mean UEO-Dice vs. Uncertain Volume Percentage")
+    plt.xlabel("Uncertain Volume (% of Total volume)")
+    plt.ylabel("Mean UEO")
     plt.grid(True, linestyle='--', alpha=0.6)
     plt.ylim(bottom=0)
     plt.xlim(0, 5)
 
-    # --- Create Caption with AUC ---
-    caption_lines = ["AUC (UEO-Dice vs. Threshold):"]
-    for exp_name in experiments:  # Ensure order matches legend if possible
-        display_name = get_display_name(exp_name)
-        auc_val = auc_results.get(exp_name, np.nan)
-        caption_lines.append(f"{display_name}: {auc_val:.4f}")
-    fig_caption = "\n".join(caption_lines)
-    plt.figtext(0.5, -0.1, fig_caption, wrap=True, horizontalalignment='center',
-                fontsize=9)  # Adjust y position (-0.1) as needed
 
     # Place legend outside plot area
     plt.legend(loc='center left', bbox_to_anchor=(1, 0.5), fontsize='small')
@@ -193,6 +206,12 @@ if __name__ == "__main__":
     parser.add_argument(
         "-o", "--output_dir", type=str, required=True,
         help="Directory to save the output PNG plots."
+    )
+    parser.add_argument(
+        "-e", "--experiments", type=str, nargs='+', default=None,
+        help="List of experiment names to include in combined plot (in order). "
+             "Example: -e baseline_prediction TTA_5 ensemble. "
+             "If not specified, all experiments will be plotted."
     )
     args = parser.parse_args()
 
@@ -268,6 +287,10 @@ if __name__ == "__main__":
 
     # Plot 3: Combined UEO plot
     print("\nGenerating combined UEO plot...")
-    plot_combined_ueo_vs_volume(df_agg, output_plot_dir)  # Pass the full aggregated df
+    if args.experiments:
+        print(f"  Using specified experiment order: {args.experiments}")
+    else:
+        print(f"  Using all {len(df_agg['experiment'].unique())} experiments found in data")
+    plot_combined_ueo_vs_volume(df_agg, output_plot_dir, experiment_order=args.experiments)
 
     print("\n🏁 Plotting script finished.")

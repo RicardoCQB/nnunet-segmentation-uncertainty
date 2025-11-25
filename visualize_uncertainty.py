@@ -1,5 +1,5 @@
 # visualize_uncertainty.py
-# (Keep imports and load_and_align the same)
+
 import argparse
 from pathlib import Path
 import traceback
@@ -11,7 +11,7 @@ from matplotlib.colors import ListedColormap, to_rgba
 
 EPSILON = 1e-8
 
-# (Keep load_and_align function the same)
+
 def load_and_align(pred_path: Path, gt_path: Path) -> tuple[np.ndarray, np.ndarray, tuple]:
     """Loads prediction and ground truth NIfTI images and ensures they are aligned."""
     pred_nii = nib.load(str(pred_path))
@@ -28,144 +28,134 @@ def load_and_align(pred_path: Path, gt_path: Path) -> tuple[np.ndarray, np.ndarr
     return pred, gt, pred_nii.header.get_zooms()[:3]
 
 
+def normalize_ct(img_data: np.ndarray, min_hu: float, max_hu: float) -> np.ndarray:
+    """
+    Clips the CT image to a specific Hounsfield Unit (HU) window
+    and normalizes it to [0, 1] for display.
+    """
+    clipped = np.clip(img_data, min_hu, max_hu)
+    norm_data = (clipped - min_hu) / (max_hu - min_hu)
+    return norm_data
+
+
 def plot_uncertainty_overlap_slice(
-    original_img: np.ndarray,
-    pred_prob: np.ndarray,
-    gt_binary: np.ndarray,
-    uncertainty_threshold: float, # This threshold is now applied to entropy
-    slice_index: int,
-    axis_view: int,
-    output_path: Path
+        original_img: np.ndarray,
+        pred_prob: np.ndarray,
+        gt_binary: np.ndarray,
+        uncertainty_threshold: float,
+        slice_index: int,
+        axis_view: int,
+        output_path: Path,
+        patient_id: str,
+        alpha: float = 0.6,
+        clip_min: float = -150,
+        clip_max: float = 250
 ):
     """
-    Generates and saves two 2D plots using ENTROPY for uncertainty:
-    1. The overlap of entropy-based uncertainty and errors.
-    2. The raw entropy map overlaid on the original image.
+    Generates a plot with windowed CT background and overlays.
     """
-    # --- MODIFICATION: Calculate Entropy ---
+    # 1. Calculate Entropy Map
     p = np.clip(pred_prob, EPSILON, 1.0 - EPSILON)
     entropy_map = -(p * np.log2(p) + (1 - p) * np.log2(1 - p))
     entropy_map = np.nan_to_num(entropy_map)
-    # --- END MODIFICATION ---
 
+    # 2. Prepare masks
     pred_binary = (pred_prob >= 0.5).astype(bool)
     gt_binary = (gt_binary >= 0.5).astype(bool)
-    error_mask = pred_binary != gt_binary
-    # --- MODIFICATION: Threshold Entropy Map ---
-    uncertain_mask = entropy_map > uncertainty_threshold # Binary mask based on entropy threshold
-    # --- END MODIFICATION ---
-    overlap_mask = error_mask & uncertain_mask
-    fp_mask = error_mask & pred_binary
-    fn_mask = error_mask & (~pred_binary)
 
-    # Prepare slicing
+    # 3. Prepare slicing
     slicers = [slice(None)] * 3
     slicers[axis_view] = slice_index
 
     # Extract 2D slices and transpose
     orig_slice = original_img[tuple(slicers)].T
     gt_slice = gt_binary[tuple(slicers)].T
-    error_slice = error_mask[tuple(slicers)].T
-    uncertain_slice_mask = uncertain_mask[tuple(slicers)].T # Thresholded binary entropy mask slice
-    entropy_slice_map = entropy_map[tuple(slicers)].T      # Raw entropy score slice
-    overlap_slice = overlap_mask[tuple(slicers)].T
-    fp_slice = fp_mask[tuple(slicers)].T
-    fn_slice = fn_mask[tuple(slicers)].T
+    pred_slice = pred_binary[tuple(slicers)].T
+    entropy_slice = entropy_map[tuple(slicers)].T
 
-    # Calculate UEO-Dice for this slice using the entropy-based uncertain mask
-    intersection_slice = np.sum(overlap_slice)
-    size_U_slice = np.sum(uncertain_slice_mask) # Size of the thresholded ENTROPY region
-    size_E_slice = np.sum(error_slice)
-    denominator_slice = size_U_slice + size_E_slice
-    ueo_dice_slice = (2.0 * intersection_slice) / denominator_slice if denominator_slice > 0 else 0.0
+    # Window/Normalize the CT slice
+    ct_slice_norm = normalize_ct(orig_slice, clip_min, clip_max)
 
-    view_names = {0: "Sagittal", 1: "Coronal", 2: "Axial"}
-    base_title = f"Slice {slice_index} ({view_names.get(axis_view, 'Unknown')}), Entropy Thresh={uncertainty_threshold:.3f}" # Updated label
+    # 4. Threshold the entropy slice
+    masked_entropy = np.ma.masked_where(entropy_slice <= uncertainty_threshold, entropy_slice)
 
-    # --- Plot 1: Overlap Visualization (using entropy threshold) ---
-    fig_overlap, ax_overlap = plt.subplots(figsize=(10, 10))
-    # (Plotting code for background, GT, FP, FN remains the same)
-    ax_overlap.imshow(orig_slice, cmap='gray', origin='lower')
-    ax_overlap.contour(gt_slice, levels=[0.5], colors='lime', linewidths=0.8, alpha=0.9)
-    fp_overlay = np.ma.masked_where(~fp_slice, fp_slice)
-    fn_overlay = np.ma.masked_where(~fn_slice, fn_slice)
-    ax_overlap.imshow(fp_overlay, cmap='Reds', alpha=0.5, origin='lower', vmin=0, vmax=1)
-    ax_overlap.imshow(fn_overlay, cmap='Oranges', alpha=0.5, origin='lower', vmin=0, vmax=1)
+    # --- Plotting ---
+    fig, ax = plt.subplots(figsize=(12, 12))
 
-    # Use the entropy-thresholded mask for cyan contour
-    ax_overlap.contour(uncertain_slice_mask, levels=[0.5], colors='cyan', linewidths=0.7, linestyles='dashed', alpha=0.8)
+    # 1. Base Image (Windowed CT)
+    ax.imshow(ct_slice_norm, cmap='gray', origin='lower', zorder=1, vmin=0, vmax=1)
 
-    # Magenta overlap remains the same logic (Error & Uncertain)
-    magenta_transparent = to_rgba('magenta', alpha=0.6)
-    transparent = (0, 0, 0, 0)
-    overlap_cmap = ListedColormap([transparent, magenta_transparent])
-    overlap_int = overlap_slice.astype(int)
-    ax_overlap.imshow(overlap_int, cmap=overlap_cmap, origin='lower', vmin=0, vmax=1)
+    # 2. Ground Truth (Green) -> THICKER
+    if np.any(gt_slice):
+        ax.contour(
+            gt_slice,
+            levels=[0.5],
+            colors='lime',
+            linewidths=2.5,  # <-- INCREASED from 2.0
+            zorder=2
+        )
 
-    # Update legend label
+    # 3. Prediction (Cyan) -> CYAN and THICKER
+    if np.any(pred_slice):
+        ax.contour(
+            pred_slice,
+            levels=[0.5],
+            colors='cyan',  # <-- CHANGED from 'blue' to 'cyan'
+            linewidths=2.5,  # <-- INCREASED from 2.0
+            linestyles='dashed',
+            zorder=2
+        )
+
+    # 4. Uncertainty Heatmap
+    im_unc = ax.imshow(masked_entropy, cmap='plasma', alpha=alpha, origin='lower', vmin=0.0, vmax=1.0, zorder=3)
+
+    # --- Legend & Colorbar ---
     legend_elements = [
-        mpatches.Patch(facecolor='red', alpha=0.5, label='False Positive (Error)'),
-        mpatches.Patch(facecolor='orange', alpha=0.5, label='False Negative (Error)'),
-        mpatches.Patch(facecolor='magenta', alpha=0.6, label='Uncertain Error (Overlap)'),
-        plt.Line2D([0], [0], color='lime', lw=1, label='Ground Truth'),
-        plt.Line2D([0], [0], color='cyan', lw=0.7, linestyle='dashed', label=f'Uncertain (Entropy > {uncertainty_threshold:.3f})') # Updated label
+        plt.Line2D([0], [0], color='lime', lw=2.5, label='Ground Truth'),  # Match lw=2.5
+        plt.Line2D([0], [0], color='cyan', lw=2.5, linestyle='dashed', label='Prediction'),
+        # Match color='cyan' and lw=2.5
+        mpatches.Patch(color='purple', alpha=alpha, label=f'Entropy > {uncertainty_threshold:.6f}')
     ]
-    ax_overlap.legend(handles=legend_elements, loc='upper right', fontsize='small')
-    ax_overlap.set_title(f"Uncertainty-Error Overlap (Entropy Threshold)\n{base_title}, Slice UEO-Dice={ueo_dice_slice:.4f}") # Updated title
-    ax_overlap.axis('off')
+
+    ax.legend(handles=legend_elements, loc='upper right', fontsize=18, framealpha=0.9)
+
+    cbar = fig.colorbar(im_unc, ax=ax, fraction=0.046, pad=0.04)
+    cbar.ax.tick_params(labelsize=12)
+    cbar.set_label('Uncertainty (Entropy)', fontsize=18)
+
+    # Title
+    view_names = {0: "Sagittal", 1: "Coronal", 2: "Axial"}
+    axis_name = view_names.get(axis_view, 'Unknown')
+    title_str = f"{patient_id} - Slice {slice_index} - {axis_name}"
+    ax.set_title(title_str, fontsize=22, fontweight='bold')
+
+    ax.axis('off')
     plt.tight_layout()
 
-    # Save overlap figure
     try:
-        output_path_overlap = output_path
-        output_path_overlap.parent.mkdir(parents=True, exist_ok=True)
-        plt.savefig(output_path_overlap, dpi=150, bbox_inches='tight')
-        print(f"✅ Overlap visualization saved to: {output_path_overlap}")
-    except Exception as e: print(f"❌ Failed to save overlap plot: {e}")
-    plt.close(fig_overlap)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(output_path, dpi=150, bbox_inches='tight')
+        print(f"✅ Visualization saved to: {output_path}")
+    except Exception as e:
+        print(f"❌ Failed to save plot: {e}")
+    plt.close(fig)
 
 
-    # --- Plot 2: Entropy Map Visualization ---
-    fig_unc, ax_unc = plt.subplots(figsize=(10, 10))
-    ax_unc.imshow(orig_slice, cmap='gray', origin='lower')
-
-    # Overlay the raw ENTROPY map
-    unc_display_threshold = 0.01 # Show entropy slightly above 0
-    masked_entropy = np.ma.masked_where(entropy_slice_map < unc_display_threshold, entropy_slice_map)
-    # Entropy ranges from 0 to 1 (max at p=0.5)
-    im_unc = ax_unc.imshow(masked_entropy, cmap='plasma', alpha=0.6, origin='lower', vmin=0.0, vmax=1.0)
-
-    # Update colorbar label
-    cbar = fig_unc.colorbar(im_unc, ax=ax_unc, fraction=0.046, pad=0.04)
-    cbar.set_label('Uncertainty (Entropy)')
-
-    # Update title
-    ax_unc.set_title(f"Uncertainty Map (Entropy)\n{base_title}")
-    ax_unc.axis('off')
-    plt.tight_layout()
-
-    # Save entropy map figure
-    try:
-        output_path_unc = output_path.with_name(f"{output_path.stem}_entropy_map.png") # Update filename
-        plt.savefig(output_path_unc, dpi=150, bbox_inches='tight')
-        print(f"✅ Entropy map visualization saved to: {output_path_unc}")
-    except Exception as e: print(f"❌ Failed to save entropy map plot: {e}")
-    plt.close(fig_unc)
-
-
-# (Keep the __main__ block the same)
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="Visualize uncertainty-error overlap for a specific patient slice."
-    )
-    # --- Arguments ---
-    parser.add_argument( "-i", "--input_dir", type=str, required=True, help="Root directory containing all experiment folders.")
-    parser.add_argument( "-e", "--experiment_name", type=str, required=True, help="Name of the specific experiment subfolder.")
-    parser.add_argument( "-p", "--patient_id", type=str, required=True, help="ID of the patient subfolder (e.g., 'AUTOMI_001').")
-    parser.add_argument( "-t", "--threshold", type=float, required=True, help="Uncertainty threshold to use for visualization (e.g., 0.3).")
-    parser.add_argument( "-o", "--output_dir", type=str, required=True, help="Directory to save the output PNG image.")
-    parser.add_argument( "-s", "--slice", type=int, default=None, help="Index of the slice to visualize (default: middle axial slice).")
-    parser.add_argument( "-a", "--axis", type=int, default=2, choices=[0, 1, 2], help="Axis to slice along (0=Sagittal, 1=Coronal, 2=Axial, default: 2).")
+    parser = argparse.ArgumentParser(description="Visualize prediction, GT, and thresholded entropy map on CT slice.")
+    parser.add_argument("-i", "--input_dir", type=str, required=True,
+                        help="Root directory containing all experiment folders.")
+    parser.add_argument("-e", "--experiment_name", type=str, required=True,
+                        help="Name of the specific experiment subfolder.")
+    parser.add_argument("-p", "--patient_id", type=str, required=True, help="ID of the patient subfolder.")
+    parser.add_argument("-t", "--threshold", type=float, required=True, help="Entropy threshold (0.0 - 1.0).")
+    parser.add_argument("-o", "--output_dir", type=str, required=True, help="Directory to save the output PNG image.")
+    parser.add_argument("-s", "--slice", type=int, default=None, help="Index of the slice to visualize.")
+    parser.add_argument("-a", "--axis", type=int, default=2, choices=[0, 1, 2], help="Axis (0=Sag, 1=Cor, 2=Ax).")
+    parser.add_argument("--alpha", type=float, default=0.6, help="Transparency of overlay (0.0-1.0).")
+    parser.add_argument("--clip_min", type=float, default=-150, help="Min HU value for CT windowing.")
+    parser.add_argument("--clip_max", type=float, default=250, help="Max HU value for CT windowing.")
+
     args = parser.parse_args()
 
     # Construct paths
@@ -176,57 +166,59 @@ if __name__ == "__main__":
     pred_path = results_folder / "mask_img.nii.gz"
     gt_path = results_folder / "gt_img.nii.gz"
     orig_path = results_folder / "original_img.nii.gz"
-    output_filename = f"{args.experiment_name}_{args.patient_id}_thresh{args.threshold:.2f}_axis{args.axis}_slice{args.slice or 'mid'}.png"
-    output_path_base = Path(args.output_dir) / output_filename # Base path
 
-    # Basic checks & Data Loading
-    if not pred_path.exists() or not gt_path.exists():
-        print(f"❌ Error: Prediction or GT file not found in {results_folder}")
+    output_filename = f"{args.experiment_name}_{args.patient_id}_thresh{args.threshold:.2f}_axis{args.axis}_slice{args.slice or 'mid'}_overlay.png"
+    output_path = Path(args.output_dir) / output_filename
+
+    # Basic checks
+    if not pred_path.exists():
+        pred_path_alt = results_folder / "mask.nii.gz"
+        if pred_path_alt.exists():
+            pred_path = pred_path_alt
+        else:
+            print(f"❌ Error: Prediction file not found in {results_folder}")
+            exit(1)
+
+    if not gt_path.exists():
+        print(f"❌ Error: GT file not found in {results_folder}")
         exit(1)
 
     original_data = None
     if not orig_path.exists():
         print(f"⚠️ Warning: Original image file not found at {orig_path}. Using gray background.")
         try:
-             # Get shape from prediction to create background
-             temp_nii = nib.load(str(pred_path))
-             original_data = np.full(temp_nii.shape, 128, dtype=np.uint8) # Use uint8 for gray
+            temp_nii = nib.load(str(pred_path))
+            original_data = np.full(temp_nii.shape, 128, dtype=np.float32)
         except Exception as e:
-             print(f"❌ Error: Could not load prediction NIfTI for shape info: {e}")
-             exit(1)
+            print(f"❌ Error: Could not load prediction NIfTI for shape info: {e}")
+            exit(1)
     else:
-         original_data = nib.load(str(orig_path)).get_fdata()
+        original_data = nib.load(str(orig_path)).get_fdata()
 
     print(f"Processing: {args.experiment_name}/{args.patient_id}")
-    print(f"Threshold: {args.threshold:.2f}")
 
     try:
         pred_data, gt_data, _ = load_and_align(pred_path, gt_path)
 
-        # Align original image if necessary
         if original_data is not None:
             if original_data.ndim == 4: original_data = original_data[..., 0]
             if original_data.shape != gt_data.shape:
                 if original_data.shape[::-1] == gt_data.shape:
                     original_data = np.transpose(original_data, (2, 1, 0))
                 else:
-                     print(f"⚠️ Warning: Original image shape {original_data.shape} mismatch GT {gt_data.shape}.")
-                     # Fallback to gray background if alignment fails
-                     original_data = np.full(pred_data.shape, 128, dtype=np.uint8)
+                    print(f"⚠️ Warning: Original image shape {original_data.shape} mismatch GT {gt_data.shape}.")
+                    original_data = np.zeros(pred_data.shape, dtype=np.float32)
 
-
-        # Determine slice index
         if args.slice is None:
             slice_idx = pred_data.shape[args.axis] // 2
         else:
             slice_idx = args.slice
             if not (0 <= slice_idx < pred_data.shape[args.axis]):
-                print(f"❌ Error: Slice index {slice_idx} out of bounds for axis {args.axis} (size: {pred_data.shape[args.axis]})")
+                print(f"❌ Error: Slice index {slice_idx} out of bounds.")
                 exit(1)
 
         print(f"Visualizing slice {slice_idx} along axis {args.axis}")
 
-        # Generate plots
         plot_uncertainty_overlap_slice(
             original_img=original_data,
             pred_prob=pred_data,
@@ -234,9 +226,13 @@ if __name__ == "__main__":
             uncertainty_threshold=args.threshold,
             slice_index=slice_idx,
             axis_view=args.axis,
-            output_path=output_path_base # Pass base path
+            output_path=output_path,
+            patient_id=args.patient_id,  # --- Added Argument ---
+            alpha=args.alpha,
+            clip_min=args.clip_min,
+            clip_max=args.clip_max
         )
 
-    except FileNotFoundError as e: print(f"❌ Error loading file: {e}")
-    except ValueError as e: print(f"❌ Data loading/processing error: {e}")
-    except Exception as e: print(f"❌ An unexpected error occurred:"); traceback.print_exc()
+    except Exception as e:
+        print(f"❌ An unexpected error occurred:");
+        traceback.print_exc()
