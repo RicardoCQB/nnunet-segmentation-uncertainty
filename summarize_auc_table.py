@@ -1,6 +1,3 @@
-# We'll implement the two functions as requested, test them on the provided sample CSV,
-# and generate a LaTeX table example.
-#
 # The two functions:
 # 1) analyze_metric(csv_path, metric_col, alpha=0.05) -> dict
 #    - Returns summary stats per experiment and performs global and pairwise tests.
@@ -332,24 +329,27 @@ def main():
     "TTA_5_ensemble": "T1-DE-TTA5",
     "TTA_5_ensemble_T1_5": "T1.5-DE-TTA5",
     "TTA_5_ensemble_T3": "T3-DE-TTA5",
+    "TTA_5_checkMMens": "T1-CE-TTA5",
+    "TTA_5_checkMMens_T1_5": "T1.5-CE-TTA5",
+    "TTA_5_checkMMens_T3": "T3-CE-TTA5",
     # Add any other mappings needed
 }
 
     try:
         
-        res = analyze_metric("ueo_auc.csv", "ueo_dice_auc_norm", alpha=0.05)
+        res = analyze_metric("./corrections_test_set_results_2/threshold_curves/ueo_auc.csv", "ueo_dice_auc_norm", alpha=0.05)
         results = [res]
         #res = analyze_metric("pos_auc.csv", "fp_coverage_auc_norm", alpha=0.05)
         #results.append(res)
         #res = analyze_metric("neg_auc.csv", "fn_coverage_auc_norm", alpha=0.05)
         #results.append(res)
-        res = analyze_metric("pos_auc.csv", "fp_coverage_minus_tp_coverage_auc_norm", alpha=0.05)
+        res = analyze_metric("./corrections_test_set_results_2/threshold_curves/pos_auc.csv", "fp_coverage_minus_tp_coverage_auc_norm", alpha=0.05)
         results.append(res)
-        res = analyze_metric("neg_auc.csv", "fn_coverage_minus_tn_coverage_auc_norm", alpha=0.05)
+        res = analyze_metric("./corrections_test_set_results_2/threshold_curves/neg_auc.csv", "fn_coverage_minus_tn_coverage_auc_norm", alpha=0.05)
         results.append(res)
 
         # Generate LaTeX table
-        tex_path = "./summary_table.tex"
+        tex_path = "corrections_test_set_results_2/threshold_curves/corrections_summary_table.tex"
         caption = "Summary of AUC metrics." 
         #Enrich caption with p-value of Friedman test if applicable
         for r in results:
