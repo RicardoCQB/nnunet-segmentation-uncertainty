@@ -36,7 +36,7 @@ def summarize_metrics(input_csv, output_csv):
     df = pd.read_csv(input_csv)
 
     # Define the percentages we want to extract (stored as 1.0, 2.0, 5.0 in the CSV)
-    target_percentages = [1.0, 2.0, 5.0]
+    target_percentages = [0.5, 1.0, 2.0]
 
     # Filter for rows at 1%, 2%, and 5%
     # Using a tolerance for floating point comparison

@@ -65,7 +65,7 @@ def _escape_latex(s: str) -> str:
 # Function 1
 # ----------------------
 
-def analyze_metric(csv_path: str, metric_col: str, alpha: float = 0.05) -> Dict:
+def analyze_metric(csv_path: str, metric_col: str, alpha: float = 0.05, allowed_experiments: Optional[List[str]] = None) -> Dict:
     """
     Reads a CSV and analyzes a single metric across experiments.
     
@@ -84,6 +84,14 @@ def analyze_metric(csv_path: str, metric_col: str, alpha: float = 0.05) -> Dict:
     
     # Keep required columns
     work = df[["experiment", "patient", metric_col]].copy()
+    if allowed_experiments is not None:
+        allowed_set = set(allowed_experiments)
+        before = len(work)
+        work = work[work["experiment"].isin(allowed_set)]
+        if work.empty:
+            raise ValueError("No rows left after filtering by allowed_experiments; check your inputs.")
+        if len(work) < before:
+            print(f"Filtered {before - len(work)} rows not in allowed experiments; remaining {len(work)} rows.")
     work = work.dropna(subset=[metric_col])
     
     # Summary stats per experiment
@@ -314,42 +322,55 @@ def generate_latex_table(
 def main():
 
     NOMENCLATURE_MAP = {
-    "baseline_prediction": "T1 (baseline)",
-    "baseline_prediction_T1_5": "T1.5",
-    "baseline_prediction_T3": "T3",
-    "ensemble": "T1-DE",
-    "ensemble_T1_5": "T1.5-DE",
-    "ensemble_T3": "T3-DE",
-    "checkMMens": "T1-CE",  # Assuming checkMMens is Checkpoint Ensemble
-    "checkMMens_T1_5": "T1.5-CE",
-    "checkMMens_T3": "T3-CE",
-    "TTA_5": "T1-TTA5",
-    "TTA_5_T1_5": "T1.5-TTA5",
-    "TTA_5_T3": "T3-TTA5",
-    "TTA_5_ensemble": "T1-DE-TTA5",
-    "TTA_5_ensemble_T1_5": "T1.5-DE-TTA5",
-    "TTA_5_ensemble_T3": "T3-DE-TTA5",
-    "TTA_5_checkMMens": "T1-CE-TTA5",
-    "TTA_5_checkMMens_T1_5": "T1.5-CE-TTA5",
-    "TTA_5_checkMMens_T3": "T3-CE-TTA5",
-    # Add any other mappings needed
+    # "baseline_prediction": "T1 (baseline)",
+    # "baseline_prediction_T1_5": "T1.5",
+    # "baseline_prediction_T3": "T3",
+    # "ensemble": "T1-DE",
+    # "ensemble_T1_5": "T1.5-DE",
+    # "ensemble_T3": "T3-DE",
+    # "checkMMens": "T1-CE",
+    # "checkMMens_T1_5": "T1.5-CE",
+    # "checkMMens_T3": "T3-CE",
+    # "TTA_5": "T1-TTA5",
+    # "TTA_5_T1_5": "T1.5-TTA5",
+    # "TTA_5_T3": "T3-TTA5",
+    # "TTA_5_ensemble": "T1-DE-TTA5",
+    # "TTA_5_ensemble_T1_5": "T1.5-DE-TTA5",
+    # "TTA_5_ensemble_T3": "T3-DE-TTA5",
+    # "TTA_5_checkMMens": "T1-CE-TTA5",
+    # "TTA_5_checkMMens_T1_5": "T1.5-CE-TTA5",
+    # "TTA_5_checkMMens_T3": "T3-CE-TTA5",
+    "baseline_prediction": "BASE",
+    "baseline_prediction_T3": "BASE+TS",
+    "TTA_5": "BASE+TTA",
+    "TTA_5_T3": "BASE+TS+TTA",
+    "ensemble": "DE",
+    "ensemble_T3": "DE+TS",
+    "TTA_5_ensemble": "DE+TTA",
+    "TTA_5_ensemble_T3": "DE+TS+TTA",
+    "checkMMens": "CE",
+    "checkMMens_T3": "CE+TS",
+    "TTA_5_checkMMens": "CE+TTA",
+    "TTA_5_checkMMens_T3": "CE+TS+TTA",
 }
 
     try:
         
-        res = analyze_metric("./corrections_test_set_results_2/threshold_curves/ueo_auc.csv", "ueo_dice_auc_norm", alpha=0.05)
+        allowed_experiments = list(NOMENCLATURE_MAP.keys())
+
+        res = analyze_metric("./normal_test_set_results_2/threshold_curves/ueo_auc.csv", "ueo_dice_auc_norm", alpha=0.05, allowed_experiments=allowed_experiments)
         results = [res]
         #res = analyze_metric("pos_auc.csv", "fp_coverage_auc_norm", alpha=0.05)
         #results.append(res)
         #res = analyze_metric("neg_auc.csv", "fn_coverage_auc_norm", alpha=0.05)
         #results.append(res)
-        res = analyze_metric("./corrections_test_set_results_2/threshold_curves/pos_auc.csv", "fp_coverage_minus_tp_coverage_auc_norm", alpha=0.05)
+        res = analyze_metric("./normal_test_set_results_2/threshold_curves/pos_auc.csv", "fp_coverage_minus_tp_coverage_auc_norm", alpha=0.05, allowed_experiments=allowed_experiments)
         results.append(res)
-        res = analyze_metric("./corrections_test_set_results_2/threshold_curves/neg_auc.csv", "fn_coverage_minus_tn_coverage_auc_norm", alpha=0.05)
+        res = analyze_metric("./normal_test_set_results_2/threshold_curves/neg_auc.csv", "fn_coverage_minus_tn_coverage_auc_norm", alpha=0.05, allowed_experiments=allowed_experiments)
         results.append(res)
 
         # Generate LaTeX table
-        tex_path = "corrections_test_set_results_2/threshold_curves/corrections_summary_table.tex"
+        tex_path = "normal_test_set_results_2/threshold_curves/normal_summary_table_12.tex"
         caption = "Summary of AUC metrics." 
         #Enrich caption with p-value of Friedman test if applicable
         for r in results:

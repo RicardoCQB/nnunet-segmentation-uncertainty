@@ -49,10 +49,15 @@ def plot_uncertainty_overlap_slice(
         patient_id: str,
         alpha: float = 0.6,
         clip_min: float = -150,
-        clip_max: float = 250
+        clip_max: float = 250,
+        prediction_render: str = "contour"
 ):
     """
     Generates a plot with windowed CT background and overlays.
+
+    Args:
+        prediction_render: 'contour' (default) draws dashed contour, 'fill' draws a semi-transparent mask,
+                           'none' omits prediction overlay.
     """
     # 1. Calculate Entropy Map
     p = np.clip(pred_prob, EPSILON, 1.0 - EPSILON)
@@ -95,27 +100,44 @@ def plot_uncertainty_overlap_slice(
             zorder=2
         )
 
-    # 3. Prediction (Cyan) -> CYAN and THICKER
+    # 3. Prediction (Cyan) -> CYAN and THICKER or filled area
     if np.any(pred_slice):
-        ax.contour(
-            pred_slice,
-            levels=[0.5],
-            colors='cyan',  # <-- CHANGED from 'blue' to 'cyan'
-            linewidths=2.5,  # <-- INCREASED from 2.0
-            linestyles='dashed',
-            zorder=2
-        )
+        if prediction_render == "contour":
+            ax.contour(
+                pred_slice,
+                levels=[0.5],
+                colors='cyan',
+                linewidths=2.5,
+                linestyles='dashed',
+                zorder=2
+            )
+        elif prediction_render == "fill":
+            pred_mask = np.ma.masked_where(~pred_slice, pred_slice)
+            ax.imshow(
+                pred_mask,
+                cmap=ListedColormap([to_rgba('cyan', 0.0), to_rgba('cyan', 0.35)]),
+                origin='lower',
+                zorder=2
+            )
 
     # 4. Uncertainty Heatmap
     im_unc = ax.imshow(masked_entropy, cmap='plasma', alpha=alpha, origin='lower', vmin=0.0, vmax=1.0, zorder=3)
 
     # --- Legend & Colorbar ---
     legend_elements = [
-        plt.Line2D([0], [0], color='lime', lw=2.5, label='Ground Truth'),  # Match lw=2.5
-        plt.Line2D([0], [0], color='cyan', lw=2.5, linestyle='dashed', label='Prediction'),
-        # Match color='cyan' and lw=2.5
-        mpatches.Patch(color='purple', alpha=alpha, label=f'Entropy > {uncertainty_threshold:.6f}')
+        plt.Line2D([0], [0], color='lime', lw=2.5, label='Ground Truth'),
     ]
+
+    if prediction_render == "contour" and np.any(pred_slice):
+        legend_elements.append(
+            plt.Line2D([0], [0], color='cyan', lw=2.5, linestyle='dashed', label='Prediction')
+        )
+    elif prediction_render == "fill" and np.any(pred_slice):
+        legend_elements.append(
+            mpatches.Patch(color=to_rgba('cyan', 0.35), label='Prediction')
+        )
+
+    legend_elements.append(mpatches.Patch(color='purple', alpha=alpha, label=f'tau = {uncertainty_threshold:.6f}'))
 
     ax.legend(handles=legend_elements, loc='upper right', fontsize=18, framealpha=0.9)
 
@@ -167,8 +189,10 @@ if __name__ == "__main__":
     gt_path = results_folder / "gt_img.nii.gz"
     orig_path = results_folder / "original_img.nii.gz"
 
-    output_filename = f"{args.experiment_name}_{args.patient_id}_thresh{args.threshold:.2f}_axis{args.axis}_slice{args.slice or 'mid'}_overlay.png"
-    output_path = Path(args.output_dir) / output_filename
+    slice_label = args.slice if args.slice is not None else 'mid'
+    output_base = f"{args.experiment_name}_{args.patient_id}_thresh{args.threshold:.2f}_axis{args.axis}_slice{slice_label}"
+    pred_area_path = Path(args.output_dir) / f"{output_base}_predarea.png"
+    no_pred_path = Path(args.output_dir) / f"{output_base}_no_pred.png"
 
     # Basic checks
     if not pred_path.exists():
@@ -226,11 +250,27 @@ if __name__ == "__main__":
             uncertainty_threshold=args.threshold,
             slice_index=slice_idx,
             axis_view=args.axis,
-            output_path=output_path,
-            patient_id=args.patient_id,  # --- Added Argument ---
+            output_path=pred_area_path,
+            patient_id=args.patient_id,
             alpha=args.alpha,
             clip_min=args.clip_min,
-            clip_max=args.clip_max
+            clip_max=args.clip_max,
+            prediction_render="fill"
+        )
+
+        plot_uncertainty_overlap_slice(
+            original_img=original_data,
+            pred_prob=pred_data,
+            gt_binary=gt_data,
+            uncertainty_threshold=args.threshold,
+            slice_index=slice_idx,
+            axis_view=args.axis,
+            output_path=no_pred_path,
+            patient_id=args.patient_id,
+            alpha=args.alpha,
+            clip_min=args.clip_min,
+            clip_max=args.clip_max,
+            prediction_render="none"
         )
 
     except Exception as e:
