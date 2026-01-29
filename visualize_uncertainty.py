@@ -38,7 +38,90 @@ def normalize_ct(img_data: np.ndarray, min_hu: float, max_hu: float) -> np.ndarr
     return norm_data
 
 
-def plot_uncertainty_overlap_slice(
+def plot_gt_pred_overlay(
+        original_img: np.ndarray,
+        pred_prob: np.ndarray,
+        gt_binary: np.ndarray,
+        slice_index: int,
+        axis_view: int,
+        output_path: Path,
+        patient_id: str,
+        alpha: float = 0.6,
+        clip_min: float = -150,
+        clip_max: float = 250
+):
+    """
+    Generates a plot with windowed CT background and GT/Prediction overlays only (no uncertainty).
+    """
+    # 1. Prepare masks
+    pred_binary = (pred_prob >= 0.5).astype(bool)
+    gt_binary = (gt_binary >= 0.5).astype(bool)
+
+    # 2. Prepare slicing
+    slicers = [slice(None)] * 3
+    slicers[axis_view] = slice_index
+
+    # Extract 2D slices and transpose
+    orig_slice = original_img[tuple(slicers)].T
+    gt_slice = gt_binary[tuple(slicers)].T
+    pred_slice = pred_binary[tuple(slicers)].T
+
+    # Window/Normalize the CT slice
+    ct_slice_norm = normalize_ct(orig_slice, clip_min, clip_max)
+
+    # --- Plotting ---
+    fig, ax = plt.subplots(figsize=(12, 12))
+
+    # 1. Base Image (Windowed CT)
+    ax.imshow(ct_slice_norm, cmap='gray', origin='lower', zorder=1, vmin=0, vmax=1)
+
+    # 2. Ground Truth (Green) - filled overlay
+    if np.any(gt_slice):
+        # Create RGBA overlay for GT
+        gt_rgba = np.zeros((*gt_slice.shape, 4))
+        gt_rgba[gt_slice, :] = [0, 1, 0, alpha]  # lime green with alpha
+        ax.imshow(gt_rgba, origin='lower', zorder=2)
+
+    # 3. Prediction (Cyan) - filled overlay
+    if np.any(pred_slice):
+        # Create RGBA overlay for Prediction
+        pred_rgba = np.zeros((*pred_slice.shape, 4))
+        pred_rgba[pred_slice, :] = [1, 0, 0, alpha]  # cyan with alpha
+        ax.imshow(pred_rgba, origin='lower', zorder=3)
+
+    # --- Legend ---
+    legend_elements = []
+    if np.any(gt_slice):
+        legend_elements.append(
+            mpatches.Patch(facecolor=to_rgba('lime', alpha), edgecolor='lime', label='Ground Truth')
+        )
+    if np.any(pred_slice):
+        legend_elements.append(
+            mpatches.Patch(facecolor=to_rgba('red', alpha), edgecolor='red', label='Prediction')
+        )
+
+    if legend_elements:
+        ax.legend(handles=legend_elements, loc='upper right', fontsize=18, framealpha=0.9)
+
+    # Title
+    view_names = {0: "Sagittal", 1: "Coronal", 2: "Axial"}
+    axis_name = view_names.get(axis_view, 'Unknown')
+    title_str = f"{patient_id} - Slice {slice_index} - {axis_name}"
+    ax.set_title(title_str, fontsize=22, fontweight='bold')
+
+    ax.axis('off')
+    plt.tight_layout()
+
+    try:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(output_path, dpi=150, bbox_inches='tight')
+        print(f"✅ Visualization saved to: {output_path}")
+    except Exception as e:
+        print(f"❌ Failed to save plot: {e}")
+    plt.close(fig)
+
+
+def plot_uncertainty_with_gt(
         original_img: np.ndarray,
         pred_prob: np.ndarray,
         gt_binary: np.ndarray,
@@ -49,15 +132,10 @@ def plot_uncertainty_overlap_slice(
         patient_id: str,
         alpha: float = 0.6,
         clip_min: float = -150,
-        clip_max: float = 250,
-        prediction_render: str = "contour"
+        clip_max: float = 250
 ):
     """
-    Generates a plot with windowed CT background and overlays.
-
-    Args:
-        prediction_render: 'contour' (default) draws dashed contour, 'fill' draws a semi-transparent mask,
-                           'none' omits prediction overlay.
+    Generates a plot with windowed CT background, GT contour, and uncertainty heatmap (no prediction).
     """
     # 1. Calculate Entropy Map
     p = np.clip(pred_prob, EPSILON, 1.0 - EPSILON)
@@ -65,7 +143,6 @@ def plot_uncertainty_overlap_slice(
     entropy_map = np.nan_to_num(entropy_map)
 
     # 2. Prepare masks
-    pred_binary = (pred_prob >= 0.5).astype(bool)
     gt_binary = (gt_binary >= 0.5).astype(bool)
 
     # 3. Prepare slicing
@@ -75,14 +152,21 @@ def plot_uncertainty_overlap_slice(
     # Extract 2D slices and transpose
     orig_slice = original_img[tuple(slicers)].T
     gt_slice = gt_binary[tuple(slicers)].T
-    pred_slice = pred_binary[tuple(slicers)].T
     entropy_slice = entropy_map[tuple(slicers)].T
 
     # Window/Normalize the CT slice
     ct_slice_norm = normalize_ct(orig_slice, clip_min, clip_max)
 
-    # 4. Threshold the entropy slice
+    # 4. Threshold and normalize the entropy slice
+    # First, mask values below threshold
     masked_entropy = np.ma.masked_where(entropy_slice <= uncertainty_threshold, entropy_slice)
+
+    # Then normalize the remaining values to [0, 1] range for better colormap utilization
+    if masked_entropy.count() > 0:  # If there are unmasked values
+        # Normalize: map [threshold, max] to [0, 1]
+        normalized_entropy = (masked_entropy - uncertainty_threshold) / (1.0 - uncertainty_threshold + EPSILON)
+        # Keep the mask from masked_entropy
+        masked_entropy = np.ma.masked_where(entropy_slice <= uncertainty_threshold, normalized_entropy)
 
     # --- Plotting ---
     fig, ax = plt.subplots(figsize=(12, 12))
@@ -90,54 +174,24 @@ def plot_uncertainty_overlap_slice(
     # 1. Base Image (Windowed CT)
     ax.imshow(ct_slice_norm, cmap='gray', origin='lower', zorder=1, vmin=0, vmax=1)
 
-    # 2. Ground Truth (Green) -> THICKER
+    # 2. Ground Truth (Green) contour
     if np.any(gt_slice):
         ax.contour(
             gt_slice,
             levels=[0.5],
             colors='lime',
-            linewidths=2.5,  # <-- INCREASED from 2.0
+            linewidths=2.5,
             zorder=2
         )
 
-    # 3. Prediction (Cyan) -> CYAN and THICKER or filled area
-    if np.any(pred_slice):
-        if prediction_render == "contour":
-            ax.contour(
-                pred_slice,
-                levels=[0.5],
-                colors='cyan',
-                linewidths=2.5,
-                linestyles='dashed',
-                zorder=2
-            )
-        elif prediction_render == "fill":
-            pred_mask = np.ma.masked_where(~pred_slice, pred_slice)
-            ax.imshow(
-                pred_mask,
-                cmap=ListedColormap([to_rgba('cyan', 0.0), to_rgba('cyan', 0.35)]),
-                origin='lower',
-                zorder=2
-            )
-
-    # 4. Uncertainty Heatmap
+    # 3. Uncertainty Heatmap
     im_unc = ax.imshow(masked_entropy, cmap='plasma', alpha=alpha, origin='lower', vmin=0.0, vmax=1.0, zorder=3)
 
     # --- Legend & Colorbar ---
     legend_elements = [
         plt.Line2D([0], [0], color='lime', lw=2.5, label='Ground Truth'),
+        mpatches.Patch(color='purple', alpha=alpha, label=f'tau = {uncertainty_threshold:.6f}')
     ]
-
-    if prediction_render == "contour" and np.any(pred_slice):
-        legend_elements.append(
-            plt.Line2D([0], [0], color='cyan', lw=2.5, linestyle='dashed', label='Prediction')
-        )
-    elif prediction_render == "fill" and np.any(pred_slice):
-        legend_elements.append(
-            mpatches.Patch(color=to_rgba('cyan', 0.35), label='Prediction')
-        )
-
-    legend_elements.append(mpatches.Patch(color='purple', alpha=alpha, label=f'tau = {uncertainty_threshold:.6f}'))
 
     ax.legend(handles=legend_elements, loc='upper right', fontsize=18, framealpha=0.9)
 
@@ -190,7 +244,7 @@ if __name__ == "__main__":
     orig_path = results_folder / "original_img.nii.gz"
 
     slice_label = args.slice if args.slice is not None else 'mid'
-    output_base = f"{args.experiment_name}_{args.patient_id}_thresh{args.threshold:.2f}_axis{args.axis}_slice{slice_label}"
+    output_base = f"{args.experiment_name}_{args.patient_id}_thresh{args.threshold:.6f}_axis{args.axis}_slice{slice_label}"
     pred_area_path = Path(args.output_dir) / f"{output_base}_predarea.png"
     no_pred_path = Path(args.output_dir) / f"{output_base}_no_pred.png"
 
@@ -225,7 +279,8 @@ if __name__ == "__main__":
         pred_data, gt_data, _ = load_and_align(pred_path, gt_path)
 
         if original_data is not None:
-            if original_data.ndim == 4: original_data = original_data[..., 0]
+            if original_data.ndim == 4:
+                original_data = original_data[..., 0]
             if original_data.shape != gt_data.shape:
                 if original_data.shape[::-1] == gt_data.shape:
                     original_data = np.transpose(original_data, (2, 1, 0))
@@ -243,22 +298,22 @@ if __name__ == "__main__":
 
         print(f"Visualizing slice {slice_idx} along axis {args.axis}")
 
-        plot_uncertainty_overlap_slice(
+        # Image 1: GT and Prediction overlays only (no uncertainty)
+        plot_gt_pred_overlay(
             original_img=original_data,
             pred_prob=pred_data,
             gt_binary=gt_data,
-            uncertainty_threshold=args.threshold,
             slice_index=slice_idx,
             axis_view=args.axis,
             output_path=pred_area_path,
             patient_id=args.patient_id,
             alpha=args.alpha,
             clip_min=args.clip_min,
-            clip_max=args.clip_max,
-            prediction_render="fill"
+            clip_max=args.clip_max
         )
 
-        plot_uncertainty_overlap_slice(
+        # Image 2: GT contour and uncertainty heatmap (no prediction)
+        plot_uncertainty_with_gt(
             original_img=original_data,
             pred_prob=pred_data,
             gt_binary=gt_data,
@@ -269,10 +324,9 @@ if __name__ == "__main__":
             patient_id=args.patient_id,
             alpha=args.alpha,
             clip_min=args.clip_min,
-            clip_max=args.clip_max,
-            prediction_render="none"
+            clip_max=args.clip_max
         )
 
     except Exception as e:
-        print(f"❌ An unexpected error occurred:");
+        print(f"❌ An unexpected error occurred:")
         traceback.print_exc()
