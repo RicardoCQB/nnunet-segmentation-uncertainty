@@ -14,8 +14,8 @@ The output CSV has the following columns:
 - FN_coverage_1%, FN_coverage_2%, FN_coverage_5%: Average FN coverage at each percentage
 
 Usage:
-    python summarize_metrics_by_percent.py
-    python summarize_metrics_by_percent.py --input path/to/metrics.csv --output path/to/summary.csv
+    python scripts/utils/summarize_metrics_by_percent.py
+    python scripts/utils/summarize_metrics_by_percent.py --input path/to/metrics.csv --output path/to/summary.csv
 """
 
 import pandas as pd

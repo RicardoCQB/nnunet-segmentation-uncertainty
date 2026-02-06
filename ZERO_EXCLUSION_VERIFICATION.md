@@ -6,7 +6,7 @@
 User reported that 0 values after normalization might still be getting plotted in the heatmap.
 
 ### Investigation
-I analyzed the masking and normalization logic in `visualize_uncertainty.py` and found the implementation is **correct**. Here's what happens:
+I analyzed the masking and normalization logic in `scripts/visualization/visualize_uncertainty.py` and found the implementation is **correct**. Here's what happens:
 
 ### How It Works
 
@@ -68,7 +68,7 @@ The reason you might not see many pixels excluded by the zero-value check in pra
 - Any values that normalize to ≤ EPSILON (edge case protection)
 
 ### Files Modified
-- `visualize_uncertainty.py` - Line 169: Fixed masking to use `.data` attribute
+- `scripts/visualization/visualize_uncertainty.py` - Line 169: Fixed masking to use `.data` attribute
 
 ### Test Files Created
-- `test_zero_exclusion.py` - Diagnostic script to verify masking behavior
+- `scripts/utils/test_zero_exclusion.py` - Diagnostic script to verify masking behavior

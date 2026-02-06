@@ -8,7 +8,7 @@ from pathlib import Path
 # --------- defaults you can tweak ---------
 PYTHON_EXECUTABLE = "python3"  # e.g., "python3" if needed
 INPUT_DIR = Path("/home/lmondo/Code/experiments_folder/final_experiments")  # folder that contains experiment subfolders
-OUTPUT_DIR = Path("./percentage_visualization")
+OUTPUT_DIR = Path("../../percentage_visualization")
 THRESHOLD = 0.2
 AXIS = 2
 ALPHA = 0.6
@@ -30,6 +30,8 @@ RUNS: list[dict] = [
 
 def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    script_dir = Path(__file__).resolve().parent
+    viz_script = script_dir / "visualize_uncertainty.py"
 
     for run in RUNS:
         exp_list = run["experiment"]
@@ -52,7 +54,7 @@ def main():
                 for sl in slices:
                     cmd = [
                         PYTHON_EXECUTABLE,
-                        "visualize_uncertainty.py",
+                        str(viz_script),
                         "-i",
                         str(INPUT_DIR),
                         "-e",

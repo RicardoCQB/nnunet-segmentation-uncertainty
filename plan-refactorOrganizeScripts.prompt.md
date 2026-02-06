@@ -1,21 +1,12 @@
 # Plan: Refactor and Organize nnUNet Uncertainty Analysis Codebase
 
-This repository contains multiple duplicate and similar scripts evolved from different Jupyter notebooks. The goal is to consolidate, organize, and archive unused scripts into a clean, maintainable structure with scripts organized by purpose (LaTeX table generation, analysis/evaluation, visualization, etc.).
+This repository contains multiple scripts evolved from different Jupyter notebooks. The goal is to organize scripts into a clean, maintainable structure with scripts categorized by purpose (LaTeX table generation, analysis/evaluation, visualization, etc.).
+
+**Note:** Duplicate script selection has already been completed manually. The correct versions to keep have been identified.
 
 ## Steps
 
-### 1. Identify and remove duplicate scripts
-
-Compare `calculate_quantitative_metrics.py` vs `calculate_quantitative_metrics_daniele.py`, `calculate_threshold_curves_uncertain_volume.py` vs `calculate_threshold_curves_uncertain_volume_daniele.py`, and `plot_threshold_curves.py` vs `plot_threshold_curves2.py`. Keep the most recent/complete versions (non-daniele and version 2 files appear to be the latest) and commit removed scripts for version control backup.
-
-**Duplicates to archive:**
-- `calculate_quantitative_metrics_daniele.py` (keep `calculate_quantitative_metrics.py`)
-- `calculate_threshold_curves_uncertain_volume_daniele.py` (keep `calculate_threshold_curves_uncertain_volume.py`)
-- `plot_threshold_curves.py` (keep `plot_threshold_curves2.py`)
-- `plot_threshold_curves_uncertain_volume.py` (keep `plot_threshold_curves_uncertain_volumes2.py`)
-- `plot_threshold_curves_uncertain_volumes_daniele.py` (keep `plot_threshold_curves_uncertain_volumes2.py`)
-
-### 2. Create organized folder structure
+### 1. Create organized folder structure
 
 Establish the following directory structure:
 
@@ -53,7 +44,7 @@ scripts/
 - `test_zero_exclusion.py` (from root)
 - `verify_alignment.py` (from root)
 
-### 3. Preserve core pipeline modules
+### 2. Preserve core pipeline modules
 
 Keep core modules at root level:
 - `inference.py` - Core inference functionality
@@ -70,15 +61,18 @@ Keep core modules at root level:
 - `app.py` - Streamlit application
 - `plot_examples.sh` - Shell script for plotting examples
 
-### 4. Consolidate redundant plotting scripts
+### 3. Archive duplicate and outdated scripts
 
-Before archiving, verify that `plot_threshold_curves_uncertain_volumes2.py` contains all functionality from:
-- `plot_threshold_curves_uncertain_volume.py`
+Create an archive directory and move duplicate/outdated scripts that were manually identified as unnecessary.
+
+**Scripts to archive (if they still exist):**
+- `calculate_quantitative_metrics_daniele.py`
+- `calculate_threshold_curves_uncertain_volume_daniele.py`
+- `plot_threshold_curves.py` (older version, keeping version 2)
+- `plot_threshold_curves_uncertain_volume.py` (older version, keeping version 2)
 - `plot_threshold_curves_uncertain_volumes_daniele.py`
 
-If any unique functionality exists in the older versions, merge it into the version 2 script before archiving.
-
-### 5. Update import paths and documentation
+### 4. Update import paths and documentation
 
 After reorganization:
 
@@ -88,14 +82,14 @@ After reorganization:
    - Input/output formats
    - Usage examples
    - Dependencies between scripts
-3. **Update root documentation** - Modify `ZERO_EXCLUSION_VERIFICATION.md` or create new `README.md` with:
+3. **Update root documentation** - Create or update `README.md` with:
    - New directory structure
    - Quick start guide
    - Script organization rationale
 
-### 6. Create archive and commit changes
+### 5. Commit changes with proper version control
 
-1. **Create archive directory**: `.archive/YYYY-MM-DD/` with timestamp
+1. **Create archive directory**: `.archive/2026-02-06/` (or use current date)
 2. **Move duplicate/old versions** to archive with original directory structure preserved
 3. **Commit the cleanup** with descriptive message:
    ```
@@ -113,15 +107,7 @@ After reorganization:
 
 ## Further Considerations
 
-### 1. Testing before removal
-
-**Question:** Should we run a comparison test between duplicate scripts (e.g., `calculate_quantitative_metrics.py` vs `_daniele.py`) to verify they produce identical or near-identical outputs before archiving?
-
-**Benefit:** Ensures no functionality loss during cleanup.
-
-**Approach:** Run both versions on a small test dataset and compare outputs using diff or numerical comparison.
-
-### 2. LaTeX script consolidation
+### 1. LaTeX script consolidation
 
 **Issue:** The three LaTeX generation scripts share significant code:
 - Statistical tests (Friedman, Kruskal-Wallis, Wilcoxon, Mann-Whitney)
@@ -138,7 +124,7 @@ After reorganization:
 
 **Benefit:** Reduces code duplication (~200-300 lines per script), makes maintenance easier, ensures consistency across tables.
 
-### 3. Results directory cleanup
+### 2. Results directory cleanup
 
 **Issue:** The `normal_test_set_results*` and `corrections_test_set_results*` directories contain both:
 - Data outputs (CSVs, plots)
@@ -151,16 +137,22 @@ After reorganization:
 
 **Proposal:** Move `normal_test_set_results_2/quantitative_metrics/latex_summary.py` to `scripts/latex_generation/` and update any paths/scripts that reference it.
 
+### 3. Configuration management
+
+**Observation:** The `configs/` directory contains YAML experiment configuration files. Consider documenting:
+- Configuration file format and schema
+- How to create new experiment configurations
+- Which scripts consume these configurations
+
 ## Summary
 
 This refactor will:
-1. ✅ Remove 5 duplicate scripts (archived, not deleted)
-2. ✅ Organize 20+ scripts into 4 logical categories
-3. ✅ Keep 15 core modules at root level
+1. ✅ Organize 20+ scripts into 4 logical categories
+2. ✅ Keep 15 core modules at root level for easy access
+3. ✅ Archive duplicate scripts (not deleted, preserved in git history)
 4. ✅ Improve maintainability and discoverability
 5. ✅ Preserve all functionality via git archive
 6. ⚠️ Requires import path updates and testing
-7. 💡 Enables future consolidation of shared code
+7. 💡 Enables future consolidation of shared code (LaTeX helpers)
 
 **Estimated effort:** 2-3 hours for file moves, import updates, and documentation; +1-2 hours if implementing shared LaTeX helpers.
-
