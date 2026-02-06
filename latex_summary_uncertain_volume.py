@@ -553,7 +553,7 @@ def main():
         "--percentages",
         nargs="+",
         type=float,
-        default=[0.5, 1.0, 2.0],
+        default=[0.5, 1.0, 2.0, 5.0],
         help="Percentages to include (default: 1.0 2.0 5.0)"
     )
     parser.add_argument(

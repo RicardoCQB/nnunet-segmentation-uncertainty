@@ -22,9 +22,8 @@ RUNS: list[dict] = [
         "experiment": ["TTA_5_checkMMens_T3"],
         "patient_id": ["AUTOMI_00007"],
         "slices": [154,159, 186],
-        # optional per-run overrides:
         "threshold": 0.208878,
-        # "axis": 2,
+        "axis": 2,
     },
 ]
 

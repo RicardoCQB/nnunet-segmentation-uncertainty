@@ -36,7 +36,7 @@ def summarize_metrics(input_csv, output_csv):
     df = pd.read_csv(input_csv)
 
     # Define the percentages we want to extract (stored as 1.0, 2.0, 5.0 in the CSV)
-    target_percentages = [0.5, 1.0, 2.0]
+    target_percentages = [0.5, 1.0, 2.0, 5.0]
 
     # Filter for rows at 1%, 2%, and 5%
     # Using a tolerance for floating point comparison
@@ -144,7 +144,7 @@ def main():
     parser.add_argument(
         '--output',
         type=str,
-        default='normal_test_set_results_2/threshold_curves/metrics_summary_by_experiment.csv',
+        default='normal_test_set_results_2/threshold_curves/metrics_summary_by_experiment_05_1_2_5.csv',
         help='Path to output CSV file (default: normal_test_set_results_2/threshold_curves/metrics_summary_by_experiment.csv)'
     )
 

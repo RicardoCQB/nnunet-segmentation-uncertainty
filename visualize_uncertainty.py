@@ -165,8 +165,12 @@ def plot_uncertainty_with_gt(
     if masked_entropy.count() > 0:  # If there are unmasked values
         # Normalize: map [threshold, max] to [0, 1]
         normalized_entropy = (masked_entropy - uncertainty_threshold) / (1.0 - uncertainty_threshold + EPSILON)
-        # Keep the mask from masked_entropy
-        masked_entropy = np.ma.masked_where(entropy_slice <= uncertainty_threshold, normalized_entropy)
+        # Mask both values below threshold AND normalized values that are near 0
+        # Use .data to access underlying array values for proper comparison
+        masked_entropy = np.ma.masked_where(
+            (entropy_slice <= uncertainty_threshold) | (normalized_entropy.data <= 0.00001),
+            normalized_entropy.data
+        )
 
     # --- Plotting ---
     fig, ax = plt.subplots(figsize=(12, 12))
