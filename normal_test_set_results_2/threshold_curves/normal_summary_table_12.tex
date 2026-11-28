@@ -1,0 +1,25 @@
+\begin{table}[!ht]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Experiment & ueo\_dice\_auc\_norm & fp\_coverage\_minus\_tp\_coverage\_auc\_norm & fn\_coverage\_minus\_tn\_coverage\_auc\_norm \\
+\midrule
+BASE+TTA & 0.169 $\pm$ 0.039$^{*}$ & 0.078 $\pm$ 0.031$^{*}$ & 0.886 $\pm$ 0.040$^{*}$ \\
+BASE+TS+TTA & 0.170 $\pm$ 0.039 & 0.072 $\pm$ 0.029$^{*}$ & 0.888 $\pm$ 0.038$^{*}$ \\
+CE+TTA & 0.171 $\pm$ 0.038$^{*}$ & \textbf{0.101 $\pm$ 0.031} & 0.896 $\pm$ 0.033 \\
+CE+TS+TTA & \textbf{0.173 $\pm$ 0.039} & 0.099 $\pm$ 0.032$^{*}$ & 0.899 $\pm$ 0.032 \\
+DE+TTA & 0.166 $\pm$ 0.040$^{*}$ & 0.087 $\pm$ 0.033$^{*}$ & 0.897 $\pm$ 0.029$^{*}$ \\
+DE+TS+TTA & 0.167 $\pm$ 0.040$^{*}$ & 0.083 $\pm$ 0.033$^{*}$ & \textbf{0.900 $\pm$ 0.027} \\
+BASE & 0.154 $\pm$ 0.037$^{*}$ & 0.057 $\pm$ 0.023$^{*}$ & 0.674 $\pm$ 0.092$^{*}$ \\
+BASE+TS & 0.170 $\pm$ 0.040 & 0.067 $\pm$ 0.027$^{*}$ & 0.876 $\pm$ 0.043$^{*}$ \\
+CE & 0.171 $\pm$ 0.041 & 0.096 $\pm$ 0.034$^{*}$ & 0.898 $\pm$ 0.031 \\
+CE+TS & 0.172 $\pm$ 0.040 & 0.092 $\pm$ 0.033$^{*}$ & 0.898 $\pm$ 0.032 \\
+DE & 0.152 $\pm$ 0.038$^{*}$ & 0.059 $\pm$ 0.026$^{*}$ & 0.701 $\pm$ 0.081$^{*}$ \\
+DE+TS & 0.167 $\pm$ 0.042$^{*}$ & 0.078 $\pm$ 0.032$^{*}$ & 0.894 $\pm$ 0.029$^{*}$ \\
+\bottomrule
+\end{tabular}
+\caption{Summary of AUC metrics. For metric ueo\_dice\_auc\_norm, Friedman test p-value: 2.525e-20. For metric fp\_coverage\_minus\_tp\_coverage\_auc\_norm, Friedman test p-value: 2.575e-32. For metric fn\_coverage\_minus\_tn\_coverage\_auc\_norm, Friedman test p-value: 6.366e-27.}
+\label{tab:metrics\_summary}
+\vspace{0.5ex}
+\parbox{0.9\linewidth}{\footnotesize \textbf{Note:} Values are mean $\pm$ std across patients. \textbf{Bold} indicates the best mean for each metric. $^{*}$ denotes a statistically significant difference versus the best experiment (pairwise tests with Benjamini--Hochberg FDR, $\alpha=0.05$).}
+\end{table}

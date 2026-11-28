@@ -1,0 +1,20 @@
+\begin{table*}[]
+\begin{tabular}{llll|lll|lll}
+\multicolumn{1}{c}{} & \multicolumn{3}{c|}{$UEO$} & \multicolumn{3}{c|}{$FP_{coverage}$} & \multicolumn{3}{c}{$FN_{coverage}$}\\
+\multicolumn{1}{c}{Experiment} & \multicolumn{1}{c}{1\%} & \multicolumn{1}{c}{2\%} & \multicolumn{1}{c|}{5\%} & \multicolumn{1}{c}{1\%} & \multicolumn{1}{c}{2\%} & \multicolumn{1}{c|}{5\%} & \multicolumn{1}{c}{1\%} & \multicolumn{1}{c}{2\%} & \multicolumn{1}{c}{5\%} \\ \hline
+BASE & 0.374$^*$ & 0.240$^*$ & 0.131$^*$ & 0.056$^*$ & 0.887$^*$ & 0.991 & 1.000 & 1.000 & 0.687$^*$ & 0.718$^*$ & 0.721$^*$ & 0.729$^*$ \\
+BASE+TS & 0.383 & 0.266 & 0.154 & 0.066 & 0.897$^*$ & 0.995 & 1.000 & 1.000 & 0.716$^*$ & 0.881$^*$ & 0.969$^*$ & 0.978$^*$ \\
+BASE+TTA & 0.379$^*$ & 0.268 & 0.155 & 0.066 & 0.867$^*$ & 0.992$^*$ & \textbf{1.000} & \textbf{1.000} & 0.731$^*$ & 0.896$^*$ & 0.977$^*$ & 0.986$^*$ \\
+BASE+TS+TTA & 0.386 & 0.267 & 0.155 & 0.066 & 0.890$^*$ & 0.995 & 1.000 & 1.000 & 0.739$^*$ & 0.895$^*$ & 0.979$^*$ & 0.988$^*$ \\
+DE & 0.374$^*$ & 0.236$^*$ & 0.129$^*$ & 0.055$^*$ & 0.906 & 0.994 & 1.000 & 1.000 & 0.715$^*$ & 0.747$^*$ & 0.749$^*$ & 0.757$^*$ \\
+DE+TS & 0.384 & 0.262$^*$ & 0.150$^*$ & 0.064$^*$ & \textbf{0.908} & \textbf{0.996} & 1.000 & 1.000 & 0.752 & 0.910 & 0.982$^*$ & 0.990$^*$ \\
+DE+TTA & 0.374$^*$ & 0.263$^*$ & 0.151$^*$ & 0.064$^*$ & 0.879$^*$ & 0.993$^*$ & 1.000 & 1.000 & 0.745$^*$ & 0.919 & 0.988 & 0.993 \\
+DE+TS+TTA & 0.383$^*$ & 0.263$^*$ & 0.151$^*$ & 0.064$^*$ & 0.901$^*$ & 0.996 & 1.000 & 1.000 & \textbf{0.760} & 0.918 & \textbf{0.989} & \textbf{0.995} \\
+CE & 0.387 & 0.271 & 0.155 & 0.066 & 0.871$^*$ & 0.989$^*$ & 1.000 & 1.000 & 0.754 & 0.917 & 0.984 & 0.995 \\
+CE+TS & 0.392 & 0.271 & 0.155 & 0.066 & 0.886$^*$ & 0.991$^*$ & 1.000 & 1.000 & 0.758 & 0.917$^*$ & 0.984 & 0.994 \\
+CE+TTA & 0.384$^*$ & 0.273 & 0.156 & 0.066 & 0.863$^*$ & 0.986$^*$ & 1.000 & 1.000 & 0.742$^*$ & 0.921 & 0.984 & 0.994 \\
+CE+TS+TTA & \textbf{0.393} & \textbf{0.274} & \textbf{0.157} & \textbf{0.067} & 0.879$^*$ & 0.988$^*$ & 1.000 & 1.000 & 0.758 & \textbf{0.922} & 0.984 & 0.995 \\
+\end{tabular}
+\caption{Summary of UEO (Uncertain-Error Overlap), FP coverage, and FN coverage at 1\%, 2\%, and 5\% uncertain volume thresholds. Bold indicates the best method per metric-percentage combination; $^*$ denotes results significantly different from the best one after FDR correction ($\alpha=0.05$). Global tests: UEO at 0% (global friedman: p = 0.0000, n = 20 patients); UEO at 1% (global friedman: p = 0.0000, n = 20 patients); UEO at 2% (global friedman: p = 0.0000, n = 20 patients); and 8 more.}
+\label{tab:uncertain-volume-metrics}
+\end{table*}

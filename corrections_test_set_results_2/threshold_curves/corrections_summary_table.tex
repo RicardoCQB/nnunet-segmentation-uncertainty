@@ -1,0 +1,31 @@
+\begin{table}[!ht]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Experiment & ueo\_dice\_auc\_norm & fp\_coverage\_minus\_tp\_coverage\_auc\_norm & fn\_coverage\_minus\_tn\_coverage\_auc\_norm \\
+\midrule
+T1-TTA5 & 0.108 $\pm$ 0.035 & 0.081 $\pm$ 0.038$^{*}$ & 0.938 $\pm$ 0.018 \\
+T1.5-TTA5 & 0.111 $\pm$ 0.035 & 0.079 $\pm$ 0.038$^{*}$ & 0.938 $\pm$ 0.018 \\
+T3-TTA5 & 0.111 $\pm$ 0.034 & 0.075 $\pm$ 0.034$^{*}$ & 0.937 $\pm$ 0.019 \\
+T1-CE-TTA5 & 0.111 $\pm$ 0.034 & \textbf{0.105 $\pm$ 0.042} & 0.937 $\pm$ 0.018 \\
+T1.5-CE-TTA5 & 0.111 $\pm$ 0.033 & 0.104 $\pm$ 0.042 & 0.938 $\pm$ 0.018 \\
+T3-CE-TTA5 & \textbf{0.112 $\pm$ 0.033} & 0.102 $\pm$ 0.042$^{*}$ & 0.938 $\pm$ 0.019 \\
+T1-DE-TTA5 & 0.091 $\pm$ 0.040$^{*}$ & 0.083 $\pm$ 0.036$^{*}$ & 0.940 $\pm$ 0.019 \\
+T1.5-DE-TTA5 & 0.092 $\pm$ 0.038$^{*}$ & 0.082 $\pm$ 0.035$^{*}$ & 0.941 $\pm$ 0.018 \\
+T3-DE-TTA5 & 0.092 $\pm$ 0.039$^{*}$ & 0.080 $\pm$ 0.035$^{*}$ & 0.941 $\pm$ 0.018 \\
+T1 (baseline) & 0.101 $\pm$ 0.037$^{*}$ & 0.063 $\pm$ 0.026$^{*}$ & 0.934 $\pm$ 0.026 \\
+T1.5 & 0.101 $\pm$ 0.037$^{*}$ & 0.063 $\pm$ 0.026$^{*}$ & 0.934 $\pm$ 0.026 \\
+T3 & 0.101 $\pm$ 0.037$^{*}$ & 0.063 $\pm$ 0.026$^{*}$ & 0.934 $\pm$ 0.026 \\
+T1-CE & 0.104 $\pm$ 0.037$^{*}$ & 0.102 $\pm$ 0.035 & 0.941 $\pm$ 0.020 \\
+T1.5-CE & 0.104 $\pm$ 0.037$^{*}$ & 0.102 $\pm$ 0.035 & 0.941 $\pm$ 0.020 \\
+T3-CE & 0.104 $\pm$ 0.037$^{*}$ & 0.102 $\pm$ 0.035 & \textbf{0.941 $\pm$ 0.020} \\
+T1-DE & 0.069 $\pm$ 0.049$^{*}$ & 0.069 $\pm$ 0.029$^{*}$ & 0.929 $\pm$ 0.029 \\
+T1.5-DE & 0.091 $\pm$ 0.038$^{*}$ & 0.071 $\pm$ 0.029$^{*}$ & 0.939 $\pm$ 0.022 \\
+T3-DE & 0.091 $\pm$ 0.038$^{*}$ & 0.071 $\pm$ 0.029$^{*}$ & 0.939 $\pm$ 0.022 \\
+\bottomrule
+\end{tabular}
+\caption{Summary of AUC metrics. For metric ueo\_dice\_auc\_norm, Friedman test p-value: 1.043e-11. For metric fp\_coverage\_minus\_tp\_coverage\_auc\_norm, Friedman test p-value: 5.006e-18. For metric fn\_coverage\_minus\_tn\_coverage\_auc\_norm, Friedman test p-value: 3.526e-02.}
+\label{tab:metrics\_summary}
+\vspace{0.5ex}
+\parbox{0.9\linewidth}{\footnotesize \textbf{Note:} Values are mean $\pm$ std across patients. \textbf{Bold} indicates the best mean for each metric. $^{*}$ denotes a statistically significant difference versus the best experiment (pairwise tests with Benjamini--Hochberg FDR, $\alpha=0.05$).}
+\end{table}

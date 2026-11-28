@@ -1,0 +1,29 @@
+\begin{table}[ht]
+\centering
+\begin{tabular}{lccc}
+\toprule
+Experiment & Dice $\uparrow$ & ECE $\downarrow$ & Brier score $\downarrow$ \\
+\midrule
+T1-TTA5 & 0.837 $\pm$ 0.045$^*$ & 0.042 $\pm$ 0.015$^*$ & 0.063 $\pm$ 0.013$^*$ \\
+T1.5-TTA5 & 0.837 $\pm$ 0.045$^*$ & 0.034 $\pm$ 0.016$^*$ & 0.061 $\pm$ 0.013$^*$ \\
+T3-TTA5 & 0.837 $\pm$ 0.045$^*$ & 0.034 $\pm$ 0.009 & 0.059 $\pm$ 0.010$^*$ \\
+T1-DE-TTA5 & 0.842 $\pm$ 0.043 & 0.041 $\pm$ 0.015$^*$ & 0.061 $\pm$ 0.013$^*$ \\
+T1.5-DE-TTA5 & 0.842 $\pm$ 0.043 & 0.034 $\pm$ 0.015$^*$ & 0.059 $\pm$ 0.012$^*$ \\
+T3-DE-TTA5 & 0.842 $\pm$ 0.043 & 0.034 $\pm$ 0.011 & 0.057 $\pm$ 0.010 \\
+T1 (baseline) & 0.838 $\pm$ 0.046$^*$ & 0.062 $\pm$ 0.015$^*$ & 0.068 $\pm$ 0.014$^*$ \\
+T1.5 & 0.838 $\pm$ 0.046$^*$ & 0.050 $\pm$ 0.016$^*$ & 0.064 $\pm$ 0.014$^*$ \\
+T3 & 0.838 $\pm$ 0.046$^*$ & 0.031 $\pm$ 0.006 & 0.059 $\pm$ 0.011$^*$ \\
+T1-CE & 0.840 $\pm$ 0.043 & 0.048 $\pm$ 0.015$^*$ & 0.063 $\pm$ 0.013$^*$ \\
+T1.5-CE & 0.840 $\pm$ 0.043 & 0.035 $\pm$ 0.015$^*$ & 0.060 $\pm$ 0.013$^*$ \\
+T3-CE & 0.840 $\pm$ 0.043 & 0.044 $\pm$ 0.011$^*$ & 0.059 $\pm$ 0.010$^*$ \\
+T1-DE & 0.843 $\pm$ 0.044 & 0.058 $\pm$ 0.015$^*$ & 0.065 $\pm$ 0.014$^*$ \\
+T1.5-DE & \textbf{0.843 $\pm$ 0.044} & 0.046 $\pm$ 0.015$^*$ & 0.061 $\pm$ 0.013$^*$ \\
+T3-DE & 0.843 $\pm$ 0.044 & 0.031 $\pm$ 0.008 & \textbf{0.056 $\pm$ 0.011} \\
+T1-CE-TTA5 & 0.837 $\pm$ 0.041$^*$ & 0.041 $\pm$ 0.014$^*$ & 0.062 $\pm$ 0.012$^*$ \\
+T1.5-CE-TTA5 & 0.837 $\pm$ 0.041$^*$ & \textbf{0.030 $\pm$ 0.015} & 0.060 $\pm$ 0.012$^*$ \\
+T3-CE-TTA5 & 0.836 $\pm$ 0.041$^*$ & 0.048 $\pm$ 0.013$^*$ & 0.060 $\pm$ 0.009$^*$ \\
+\bottomrule
+\end{tabular}
+\caption{Summary of Dice, ECE, and Brier score (mean $\pm$ std.). Bold indicates the best method per metric; $^*$ denotes results significantly different from the best one after FDR correction ($\alpha=0.05$). For Dice $\uparrow$, a global friedman test was performed across 18 methods on 20 patients (p = 0.0000). For ECE $\downarrow$, a global friedman test was performed across 18 methods on 20 patients (p = 0.0000). For Brier score $\downarrow$, a global friedman test was performed across 18 methods on 20 patients (p = 0.0000).}
+\label{tab:summary-metrics}
+\end{table}

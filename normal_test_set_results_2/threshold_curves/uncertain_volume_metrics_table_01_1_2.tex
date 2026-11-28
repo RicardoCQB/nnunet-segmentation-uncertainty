@@ -1,0 +1,20 @@
+\begin{table*}[]
+\begin{tabular}{llll|lll|lll}
+\multicolumn{1}{c}{} & \multicolumn{3}{c|}{$UEO$} & \multicolumn{3}{c|}{$FP_{coverage}$} & \multicolumn{3}{c}{$FN_{coverage}$}\\
+\multicolumn{1}{c}{Experiment} & \multicolumn{1}{c}{1\%} & \multicolumn{1}{c}{2\%} & \multicolumn{1}{c|}{5\%} & \multicolumn{1}{c}{1\%} & \multicolumn{1}{c}{2\%} & \multicolumn{1}{c|}{5\%} & \multicolumn{1}{c}{1\%} & \multicolumn{1}{c}{2\%} & \multicolumn{1}{c}{5\%} \\ \hline
+BASE+TTA & 0.327$^*$ & 0.268 & 0.155 & 0.340$^*$ & 0.992$^*$ & \textbf{1.000} & 0.243$^*$ & 0.896$^*$ & 0.977$^*$ \\
+BASE+TS+TTA & 0.335 & 0.267 & 0.155 & 0.350$^*$ & 0.995 & 1.000 & 0.250 & 0.895$^*$ & 0.979$^*$ \\
+CE+TTA & 0.330$^*$ & 0.273 & 0.156 & 0.336$^*$ & 0.986$^*$ & 1.000 & 0.245$^*$ & 0.921 & 0.984 \\
+CE+TS+TTA & 0.336$^*$ & \textbf{0.274} & \textbf{0.157} & 0.342$^*$ & 0.988$^*$ & 1.000 & 0.250$^*$ & \textbf{0.922} & 0.984 \\
+DE+TTA & 0.330$^*$ & 0.263$^*$ & 0.151$^*$ & 0.356$^*$ & 0.993$^*$ & 1.000 & 0.248$^*$ & 0.919 & 0.988 \\
+DE+TS+TTA & 0.338 & 0.263$^*$ & 0.151$^*$ & \textbf{0.364} & 0.996 & 1.000 & 0.256 & 0.918 & \textbf{0.989} \\
+BASE & 0.338 & 0.240$^*$ & 0.131$^*$ & 0.352$^*$ & 0.991 & 1.000 & 0.250$^*$ & 0.718$^*$ & 0.721$^*$ \\
+BASE+TS & 0.338 & 0.266 & 0.154 & 0.350$^*$ & 0.995 & 1.000 & 0.251 & 0.881$^*$ & 0.969$^*$ \\
+CE & 0.337 & 0.271 & 0.155 & 0.329$^*$ & 0.989$^*$ & 1.000 & \textbf{0.260} & 0.917 & 0.984 \\
+CE+TS & 0.340 & 0.271 & 0.155 & 0.337$^*$ & 0.991$^*$ & 1.000 & 0.259 & 0.917$^*$ & 0.984 \\
+DE & 0.341 & 0.236$^*$ & 0.129$^*$ & 0.361 & 0.994 & 1.000 & 0.258 & 0.747$^*$ & 0.749$^*$ \\
+DE+TS & \textbf{0.341} & 0.262$^*$ & 0.150$^*$ & 0.359 & \textbf{0.996} & 1.000 & 0.259 & 0.910 & 0.982$^*$ \\
+\end{tabular}
+\caption{Summary of UEO (Uncertain-Error Overlap), FP coverage, and FN coverage at 1\%, 2\%, and 5\% uncertain volume thresholds. Bold indicates the best method per metric-percentage combination; $^*$ denotes results significantly different from the best one after FDR correction ($\alpha=0.05$). Global tests: UEO at 0% (global friedman: p = 0.0000, n = 20 patients); UEO at 1% (global friedman: p = 0.0000, n = 20 patients); UEO at 2% (global friedman: p = 0.0000, n = 20 patients); and 6 more.}
+\label{tab:uncertain-volume-metrics}
+\end{table*}

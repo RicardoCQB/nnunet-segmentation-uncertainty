@@ -1,0 +1,5 @@
+experiment,optimal_threshold,max_score_score
+TTA_5_ensemble,0.2575,1.3141083199578358
+TTA_5_ensemble_T1_5,0.4525,1.3444757408879293
+TTA_5_ensemble_T3,0.7575000000000001,1.3534217008946792
+ensemble,0.0475,1.2965348132325438
